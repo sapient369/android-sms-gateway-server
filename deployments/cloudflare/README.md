@@ -25,6 +25,8 @@ The dashboard registers an account-specific `sms:received` webhook and requests 
 
 `TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` are public Worker variables. Store `TURNSTILE_SECRET` and a separate random `CHAT_WEBHOOK_SECRET` as Worker secrets. Existing secret values are retained on deploy.
 
+Keep automatic Worker invocation logs and traces disabled. Incoming webhook URLs contain a private callback token and conversation URLs can contain a phone number. The Worker still emits application errors and the dashboard records MCP activity.
+
 See [Add SMS phone verification to a website](sms-verification.md) for the backend API and verification workflow.
 
 See [Connect an MCP project](mcp.md) to generate an administrator key and connect to the gateway over Streamable HTTP. Configure `MCP_ADMIN_USER_ID` as a Worker secret with the exact existing SMSGate account ID that may issue and revoke keys. The Android connects directly to Cloudflare over mobile data or Wi‑Fi.

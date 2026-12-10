@@ -29,5 +29,9 @@
     "database_id": "5c5e80e3-af16-43bf-bb21-4e9c16d79e05",
     "migrations_dir": "migrations"
   }],
-  "observability": { "enabled": true }
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
 }
