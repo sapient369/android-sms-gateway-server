@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/android-sms-gateway/server/internal/d1"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -19,6 +20,9 @@ func NewRepository(db *gorm.DB) *Repository {
 }
 
 func (r *Repository) Insert(ctx context.Context, tokens ...tokenModel) error {
+	if d1.IsDB(r.db) {
+		return r.persistTokens(r.db.WithContext(ctx), tokens...)
+	}
 	if err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := r.persistTokens(tx, tokens...); err != nil {
 			return err
@@ -35,7 +39,7 @@ func (r *Repository) Insert(ctx context.Context, tokens ...tokenModel) error {
 func (r *Repository) Revoke(ctx context.Context, jti, userID string) error {
 	if err := r.db.WithContext(ctx).Model((*tokenModel)(nil)).
 		Where("(id = ? or parent_jti = ?) and user_id = ? and revoked_at is null", jti, jti, userID).
-		Update("revoked_at", gorm.Expr("NOW()")).Error; err != nil {
+		Update("revoked_at", r.nowExpression()).Error; err != nil {
 		return fmt.Errorf("can't revoke token: %w", err)
 	}
 
@@ -58,6 +62,9 @@ func (r *Repository) RotateRefreshToken(
 	currentJTI string,
 	nextRefresh, nextAccess tokenModel,
 ) error {
+	if d1.IsDB(r.db) {
+		return r.rotateD1(ctx, currentJTI, nextRefresh, nextAccess)
+	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current tokenModel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -118,8 +125,8 @@ func (r *Repository) RevokeByUser(ctx context.Context, userID string) (int64, er
 	var res *gorm.DB
 
 	if res = r.db.WithContext(ctx).Model((*tokenModel)(nil)).
-		Where("user_id = ? and revoked_at is null and expires_at > NOW()", userID).
-		Update("revoked_at", gorm.Expr("NOW()")); res.Error != nil {
+		Where("user_id = ? and revoked_at is null and expires_at > ?", userID, r.nowExpression()).
+		Update("revoked_at", r.nowExpression()); res.Error != nil {
 		return 0, fmt.Errorf("can't revoke user tokens: %w", res.Error)
 	}
 

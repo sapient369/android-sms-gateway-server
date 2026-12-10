@@ -1,6 +1,7 @@
 package push
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -22,6 +23,8 @@ func newClient(config Config) (client.Client, error) {
 		c, err = fcm.New(config.ClientOptions)
 	case ModeUpstream:
 		c, err = upstream.New(config.ClientOptions)
+	case ModeDisabled:
+		c = disabledClient{}
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrInvalidPushMode, config.Mode)
 	}
@@ -31,4 +34,12 @@ func newClient(config Config) (client.Client, error) {
 	}
 
 	return c, nil
+}
+
+type disabledClient struct{}
+
+func (disabledClient) Open(context.Context) error  { return nil }
+func (disabledClient) Close(context.Context) error { return nil }
+func (disabledClient) Send(context.Context, []client.Message) ([]error, error) {
+	return nil, errors.New("push delivery is disabled")
 }

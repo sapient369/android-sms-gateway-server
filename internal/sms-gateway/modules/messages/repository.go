@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/android-sms-gateway/server/internal/d1"
 	"github.com/android-sms-gateway/server/pkg/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -123,6 +124,9 @@ func (r *Repository) get(filter SelectFilter, options SelectOptions) (messageMod
 }
 
 func (r *Repository) Insert(message *messageModel) error {
+	if d1.IsDB(r.db) {
+		return r.insertD1(message)
+	}
 	if err := r.db.Omit("Device").Create(message).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) || mysql.IsDuplicateKeyViolation(err) {
 			return ErrMessageAlreadyExists
@@ -158,6 +162,9 @@ func (r *Repository) loadCreatedAt(message *messageModel) error {
 }
 
 func (r *Repository) UpdateState(message *messageModel) error {
+	if d1.IsDB(r.db) {
+		return r.updateStateD1(message)
+	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(message).Select("State").Updates(message).Error; err != nil {
 			return err
@@ -192,6 +199,9 @@ func (r *Repository) UpdateState(message *messageModel) error {
 }
 
 func (r *Repository) HashProcessed(ctx context.Context, ids []uint64) (int64, error) {
+	if d1.IsDB(r.db) {
+		return r.hashProcessedD1(ctx, ids)
+	}
 	rawSQL := "UPDATE `messages` `m`, `message_recipients` `r`\n" +
 		"SET `m`.`is_hashed` = true, `m`.`content` = SHA2(COALESCE(JSON_VALUE(`content`, '$.text'), JSON_VALUE(`content`, '$.data'), JSON_VALUE(`content`, '$.subject'), JSON_EXTRACT(`content`, '$.attachments')), 256), `r`.`phone_number` = LEFT(SHA2(phone_number, 256), 16)\n" +
 		"WHERE `m`.`id` = `r`.`message_id` AND `m`.`is_hashed` = false AND `m`.`is_encrypted` = false AND `m`.`state` NOT IN ('Pending', 'Cancelling')"

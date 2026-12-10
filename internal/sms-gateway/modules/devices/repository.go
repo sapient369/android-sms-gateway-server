@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/android-sms-gateway/client-go/smsgateway"
+	"github.com/android-sms-gateway/server/internal/d1"
 	"github.com/samber/lo"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -141,7 +142,12 @@ func (r *Repository) SetLastSeenBatch(ctx context.Context, batch map[string]time
 	if len(batch) == 0 {
 		return nil
 	}
-	const batchChunkSize = 500
+	batchChunkSize := 500
+	maxFunction := "GREATEST"
+	if d1.IsDB(r.db) {
+		batchChunkSize = 33 // D1 permits 100 bound parameters, three per entry.
+		maxFunction = "MAX"
+	}
 
 	type entry struct {
 		id string
@@ -163,7 +169,7 @@ func (r *Repository) SetLastSeenBatch(ctx context.Context, batch map[string]time
 
 		sb.WriteString("UPDATE devices SET last_seen = CASE id ")
 		for _, e := range chunk {
-			sb.WriteString("WHEN ? THEN GREATEST(last_seen, ?) ")
+			sb.WriteString("WHEN ? THEN " + maxFunction + "(last_seen, ?) ")
 			args = append(args, e.id, e.ts)
 			ids = append(ids, e.id)
 		}

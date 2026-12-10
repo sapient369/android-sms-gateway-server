@@ -76,6 +76,9 @@ func New(
 // Run starts a ticker that triggers the sendAll function every debounce interval.
 // It runs indefinitely until the provided context is canceled.
 func (s *Service) Run(ctx context.Context) {
+	if !s.Enabled() {
+		return
+	}
 	ticker := time.NewTicker(s.config.Debounce)
 	defer ticker.Stop()
 
@@ -88,6 +91,8 @@ func (s *Service) Run(ctx context.Context) {
 		}
 	}
 }
+
+func (s *Service) Enabled() bool { return s.config.Mode != ModeDisabled }
 
 // Enqueue adds the data to the cache and immediately sends all messages if the debounce is 0.
 func (s *Service) Enqueue(token string, tokenType smsgateway.PushTokenType, event Event) error {

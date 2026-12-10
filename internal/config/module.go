@@ -75,6 +75,9 @@ func Module() fx.Option {
 				mode = push.ModeFCM
 			case GatewayModePrivate:
 				mode = push.ModeUpstream
+				if cfg.SSE.Only {
+					mode = push.ModeDisabled
+				}
 			default:
 				return push.Config{}, fmt.Errorf(
 					"%w: gateway mode must be either 'public' or 'private', got %q",

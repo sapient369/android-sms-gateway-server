@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/android-sms-gateway/server/internal/d1"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -30,6 +31,9 @@ func (r *Repository) InsertBatch(ctx context.Context, deviceID string, msgs []Me
 	models := make([]*messageModel, 0, len(msgs))
 	for _, msg := range msgs {
 		models = append(models, newMessageModel(deviceID, msg))
+	}
+	if d1.IsDB(r.db) {
+		return r.insertD1(ctx, models)
 	}
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

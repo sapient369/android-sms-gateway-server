@@ -72,6 +72,7 @@ type HashingTask struct {
 
 type SSE struct {
 	KeepAlivePeriodSeconds uint16 `yaml:"keep_alive_period_seconds" envconfig:"SSE__KEEP_ALIVE_PERIOD_SECONDS"` // keep alive period in seconds, 0 for no keep alive
+	Only                   bool   `yaml:"only" envconfig:"SSE__ONLY"`                                           // use SSE even if a device registered an FCM token
 }
 
 type Messages struct {

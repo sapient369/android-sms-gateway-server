@@ -1,0 +1,129 @@
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+
+const databaseHost = "smsgate-d1.internal";
+const gatewayPort = 3000;
+
+function parameter(value) {
+  if (value !== null && typeof value === "object") {
+    return Uint8Array.fromBase64(value.bytes).buffer;
+  }
+  return value;
+}
+
+function cell(value) {
+  if (value instanceof ArrayBuffer) return Array.from(new Uint8Array(value));
+  if (ArrayBuffer.isView(value)) return Array.from(value);
+  return value;
+}
+
+// This entrypoint is available to the gateway container through its outbound
+// intercept. The public Worker never dispatches requests to this entrypoint.
+export class DatabaseBinding extends WorkerEntrypoint {
+  async fetch(request) {
+    if (request.method !== "POST" || new URL(request.url).hostname !== databaseHost) {
+      return new Response(null, { status: 404 });
+    }
+
+    try {
+      const statements = await request.json();
+      const prepared = statements.map(({ sql, args = [] }) => this.env.DB.prepare(sql).bind(...args.map(parameter)));
+      const results = await this.env.DB.batch(prepared);
+      return Response.json(results.map(({ results: rows = [], meta }) => {
+        const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+        return {
+          columns,
+          rows: rows.map(row => columns.map(name => cell(row[name]))),
+          changes: meta.changes ?? 0,
+          lastId: meta.last_row_id ?? 0,
+        };
+      }));
+    } catch (error) {
+      if (String(error).includes("UNIQUE constraint failed")) {
+        return new Response(null, { status: 409 });
+      }
+      console.error("D1 operation failed", String(error));
+      return new Response(null, { status: 502 });
+    }
+  }
+}
+
+export class GatewayContainer extends DurableObject {
+  ready;
+
+  async fetch(request) {
+    if (!this.ctx.container.running || !this.ready) {
+      this.ready ??= this.startAndWait().catch(error => {
+        this.ready = undefined;
+        throw error;
+      });
+      try {
+        await this.ready;
+      } catch (error) {
+        console.error("SMSGate startup failed", String(error));
+        return new Response("SMSGate is starting", { status: 503, headers: { "Retry-After": "5" } });
+      }
+    }
+
+    const url = new URL(request.url);
+    url.protocol = "http:";
+    url.hostname = "localhost";
+    url.port = String(gatewayPort);
+    const proxied = new Request(url, request);
+    proxied.headers.delete("host");
+    return this.ctx.container.getTcpPort(gatewayPort).fetch(proxied);
+  }
+
+  async startAndWait() {
+    const container = this.ctx.container;
+    const image = container.images.base;
+    if (container.running) {
+      const info = await container.inspect();
+      if (info?.image && info.image !== image) await container.destroy();
+    }
+    if (!container.running) {
+      if (!this.env.GATEWAY_PRIVATE_TOKEN || !this.env.JWT_SECRET) {
+        throw new Error("missing gateway credentials");
+      }
+      await container.interceptOutboundHttp(databaseHost, this.ctx.exports.DatabaseBinding({}));
+      container.start({
+        image,
+        instance: "basic",
+        enableInternet: true,
+        env: {
+          GATEWAY__MODE: "private",
+          GATEWAY__PRIVATE_TOKEN: this.env.GATEWAY_PRIVATE_TOKEN,
+          JWT__SECRET: this.env.JWT_SECRET,
+          JWT__ISSUER: "sms.basar.uz",
+          DATABASE__D1_ENDPOINT: `http://${databaseHost}/`,
+          HTTP__LISTEN: ":3000",
+          SSE__ONLY: "true",
+          TZ: "UTC",
+        },
+      });
+
+      // Workerd may keep the Durable Object alive after a container exit.
+      this.ctx.waitUntil(container.monitor().catch(() => {}).finally(() => {
+        this.ready = undefined;
+      }));
+    }
+
+    const port = container.getTcpPort(gatewayPort);
+    for (let attempt = 0; attempt < 100; attempt++) {
+      try {
+        const probe = await port.fetch("http://localhost:3000/health/ready");
+        await probe.body?.cancel();
+        if (probe.ok && probe.headers.get("link")?.includes("api-catalog")) return;
+      } catch {
+        // The process may not be listening yet.
+      }
+      await scheduler.wait(200);
+    }
+    throw new Error("gateway readiness probe timed out");
+  }
+}
+
+export default {
+  fetch(request, env) {
+    return env.GATEWAY.getByName("smsgate-production").fetch(request);
+  },
+};

@@ -1,0 +1,27 @@
+{
+  "name": "smsgate-production",
+  "account_id": "c0ab0e5b9e5891ac3bf24141479957f1",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "sms.basar.uz", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "GATEWAY", "class_name": "GatewayContainer" }]
+  },
+  "exports": { "GatewayContainer": { "type": "durable-object", "storage": "sqlite" } },
+  "containers": [{
+    "class_name": "GatewayContainer",
+    "scheduling_policy": "durable_object",
+    "images": { "base": {
+      "image": "registry.cloudflare.com/c0ab0e5b9e5891ac3bf24141479957f1/smsgate-production@sha256:c0ca40354a0286f86e22389b0d0df07d6b8a8b731afbc5824ee44d5399fbfea0"
+    } }
+  }],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "smsgate-production",
+    "database_id": "5c5e80e3-af16-43bf-bb21-4e9c16d79e05",
+    "migrations_dir": "migrations"
+  }],
+  "observability": { "enabled": true }
+}

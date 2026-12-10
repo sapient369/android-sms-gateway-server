@@ -13,6 +13,7 @@ type Mode string
 const (
 	ModeFCM      Mode = "fcm"
 	ModeUpstream Mode = "upstream"
+	ModeDisabled Mode = "disabled"
 )
 
 type Event = client.Event

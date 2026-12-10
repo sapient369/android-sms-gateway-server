@@ -3,6 +3,8 @@ package settings
 import (
 	"fmt"
 
+	"github.com/android-sms-gateway/server/internal/d1"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -27,6 +29,9 @@ func (r *repository) GetSettings(userID string) (*DeviceSettings, error) {
 
 // UpdateSettings updates the settings for a user.
 func (r *repository) UpdateSettings(settings *DeviceSettings) (*DeviceSettings, error) {
+	if d1.IsDB(r.db) {
+		return r.updateD1(settings)
+	}
 	var updatedSettings *DeviceSettings
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		source := new(DeviceSettings)
@@ -68,6 +73,10 @@ func (r *repository) UpdateSettings(settings *DeviceSettings) (*DeviceSettings, 
 //
 // This function will overwrite all existing settings for the user.
 func (r *repository) ReplaceSettings(settings *DeviceSettings) (*DeviceSettings, error) {
+	if d1.IsDB(r.db) {
+		err := r.db.Omit("User").Clauses(clause.OnConflict{UpdateAll: true}).Create(settings).Error
+		return settings, err
+	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		return tx.Save(settings).Error
 	})

@@ -131,7 +131,7 @@ func (s *Service) processEvent(ctx context.Context, wrapper *eventWrapper) {
 
 	// Process each device
 	for _, device := range devices {
-		if device.PushToken != nil {
+		if device.PushToken != nil && s.pushSvc.Enabled() {
 			// Device has push token, use push service
 			var tokenType smsgateway.PushTokenType
 			if device.PushTokenType != nil {
@@ -159,7 +159,7 @@ func (s *Service) processEvent(ctx context.Context, wrapper *eventWrapper) {
 			continue
 		}
 
-		// No push token, use SSE service
+		// Use the stream when the device or server requires SSE.
 		if sseErr := s.sseSvc.Send(device.ID, sse.Event{
 			Type: wrapper.Event.EventType,
 			Data: wrapper.Event.Data,
