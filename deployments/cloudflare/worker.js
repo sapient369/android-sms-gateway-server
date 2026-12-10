@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { dashboardConfig, dashboardLogin } from "./dashboard-login.js";
+import { dashboardChat, expireConversations } from "./dashboard-chat.js";
 
 const databaseHost = "smsgate-d1.internal";
 const gatewayPort = 3000;
@@ -130,6 +131,12 @@ export default {
 
     const gateway = env.GATEWAY.getByName("smsgate-production");
     if (path === "/dashboard/login") return dashboardLogin(request, env, request => gateway.fetch(request));
+    if (path.startsWith("/dashboard/chat/") || path.startsWith("/dashboard/incoming/")) {
+      return dashboardChat(request, env, request => gateway.fetch(request));
+    }
     return gateway.fetch(request);
+  },
+  async scheduled(_controller, env) {
+    await expireConversations(env.DB);
   },
 };

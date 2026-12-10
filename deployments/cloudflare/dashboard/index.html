@@ -35,38 +35,57 @@
       <noscript><p>Turn on JavaScript to use the dashboard.</p></noscript>
     </section>
 
-    <section class="panel" id="compose" aria-labelledby="compose-heading" hidden>
-      <h1 id="compose-heading">Send an SMS</h1>
-      <p class="intro">Messages are sent through your Android’s SIM.</p>
-      <div class="device-status" id="device-status" data-tone="neutral">
-        <p id="device-status-label" role="status">Checking device…</p>
-        <p class="device-detail" id="device-status-detail"></p>
+    <section id="workspace" aria-labelledby="workspace-heading" hidden>
+      <div class="workspace-heading">
+        <div>
+          <h1 id="workspace-heading">Messages</h1>
+          <p class="sync-status" id="sync-status" role="status"></p>
+        </div>
+        <div class="device-status" id="device-status" data-tone="neutral">
+          <p id="device-status-label" role="status">Checking device…</p>
+          <p class="device-detail" id="device-status-detail"></p>
+        </div>
       </div>
-      <form id="send-form">
-        <label for="recipient">Recipient number</label>
-        <input id="recipient" type="tel" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67" aria-describedby="recipient-hint" maxlength="32" required>
-        <p class="hint" id="recipient-hint">Include the country code, starting with +.</p>
-        <label for="message">Message</label>
-        <textarea id="message" rows="5" placeholder="Type your message" maxlength="65535" required></textarea>
-        <button class="primary" type="submit">Send SMS</button>
-      </form>
-      <div class="result" id="result" hidden>
-        <p id="send-status" class="feedback" role="status" aria-atomic="true"></p>
-        <button class="text-button" id="check-status" type="button" hidden>Check status</button>
-      </div>
-    </section>
 
-    <section class="panel history" id="history" aria-labelledby="history-heading" hidden>
-      <div class="section-heading">
-        <h2 id="history-heading">Sent history</h2>
-        <button class="text-button" id="refresh-history" type="button">Refresh</button>
-      </div>
-      <p id="history-status" class="feedback" role="status"></p>
-      <ol id="history-items" class="history-items"></ol>
-      <div class="history-controls" id="history-controls" hidden>
-        <button class="text-button" id="newer-history" type="button">Newer</button>
-        <span id="history-page"></span>
-        <button class="text-button" id="older-history" type="button">Older</button>
+      <div class="conversation-workspace">
+        <aside class="conversation-rail" aria-labelledby="conversations-heading">
+          <div class="rail-header">
+            <div class="section-heading">
+              <h2 id="conversations-heading">Conversations</h2>
+              <button class="text-button" id="new-conversation" type="button">+ New</button>
+            </div>
+            <label for="number-search" class="sr-only">Search numbers</label>
+            <input type="search" id="number-search" placeholder="Search numbers" autocomplete="off" maxlength="80">
+          </div>
+          <p id="conversations-status" class="list-state" role="status"></p>
+          <ul id="conversations" class="conversations"></ul>
+        </aside>
+
+        <section class="thread" aria-labelledby="chat-title">
+          <header class="thread-header">
+            <button class="text-button mobile-back" id="conversation-back" type="button">‹ Conversations</button>
+            <h2 id="chat-title" tabindex="-1">Conversations</h2>
+          </header>
+          <div class="transcript" id="transcript">
+            <p id="chat-status" class="chat-empty" role="status">Choose a conversation or start a new one.</p>
+            <button class="secondary" id="older-messages" type="button" hidden>Older messages</button>
+            <ol class="thread-items" id="thread-items" aria-label="Messages"></ol>
+          </div>
+
+          <form class="composer" id="send-form" hidden>
+            <div class="new-recipient" id="new-recipient">
+              <label for="recipient">Recipient number</label>
+              <input id="recipient" type="tel" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67" aria-describedby="recipient-hint" maxlength="32">
+              <p class="hint" id="recipient-hint">Include the country code, starting with +.</p>
+            </div>
+            <div class="composer-row">
+              <label for="message" class="sr-only">Message</label>
+              <textarea id="message" rows="2" placeholder="Write a message" maxlength="65535" required></textarea>
+              <button class="primary" type="submit">Send SMS</button>
+            </div>
+            <p id="send-status" class="feedback" role="status" aria-atomic="true" hidden></p>
+          </form>
+        </section>
       </div>
     </section>
   </main>

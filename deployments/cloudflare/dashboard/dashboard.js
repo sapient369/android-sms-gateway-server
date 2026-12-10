@@ -7,14 +7,10 @@ const username = byId("username");
 const password = byId("password");
 const recipient = byId("recipient");
 const message = byId("message");
-const checkStatus = byId("check-status");
 
 let session;
-let currentMessage;
-let pollTimer;
 let activityTimer;
-let historyOffset = 0;
-let historyVersion = 0;
+let sessionIntervals = [];
 let widgetId;
 let challengeToken;
 let loginPending = false;
@@ -24,11 +20,6 @@ function feedback(id, text, tone = "") {
   if (element.textContent !== text) element.textContent = text;
   element.dataset.tone = tone;
   element.hidden = !text;
-}
-
-function showResult(text, tone) {
-  byId("result").hidden = false;
-  feedback("send-status", text, tone);
 }
 
 function request(path, { auth, method = "GET", body, dashboard = false, challenge } = {}) {
@@ -90,22 +81,17 @@ async function renderChallenge() {
 
 function signOut(reason = "") {
   session = undefined;
-  currentMessage = undefined;
-  clearTimeout(pollTimer);
-  clearInterval(activityTimer);
-  historyVersion++;
-  historyOffset = 0;
+  for (const timer of sessionIntervals) clearInterval(timer);
+  sessionIntervals = [];
+  clearTimeout(activityTimer);
+  resetWorkspace();
   sendForm.reset();
   recipient.setCustomValidity("");
   message.setCustomValidity("");
   sendForm.querySelector("button").disabled = false;
   byId("account-name").textContent = "";
   byId("account").hidden = true;
-  byId("compose").hidden = true;
-  byId("history").hidden = true;
-  byId("history-items").replaceChildren();
-  byId("history-controls").hidden = true;
-  byId("result").hidden = true;
+  byId("workspace").hidden = true;
   byId("sign-in").hidden = false;
   resetChallenge();
   feedback("sign-in-status", reason, "error");
@@ -183,13 +169,8 @@ signInForm.addEventListener("submit", async event => {
     byId("account-name").textContent = name;
     byId("account").hidden = false;
     byId("sign-in").hidden = true;
-    byId("compose").hidden = false;
-    byId("history").hidden = false;
-    deviceStatus("Checking device…");
-    refreshDevice(account);
-    loadHistory(account, 0);
-    activityTimer = setInterval(() => refreshDevice(account), 30_000);
-    recipient.focus();
+    byId("workspace").hidden = false;
+    openWorkspace(account);
   } catch {
     feedback("sign-in-status", "The gateway is unavailable. Try signing in again.", "error");
   } finally {
@@ -204,22 +185,43 @@ byId("sign-out").addEventListener("click", () => signOut());
 recipient.addEventListener("input", () => recipient.setCustomValidity(""));
 message.addEventListener("input", () => message.setCustomValidity(""));
 
-const statuses = {
-  Pending: ["Queued for your Android"],
-  Processed: ["Picked up by your Android"],
-  Sent: ["Sent by your Android. Waiting for a delivery report"],
-  Delivered: ["Delivered", "success"],
-  Failed: ["SMS failed to send", "error"],
-  Cancelling: ["Cancelling"],
-  Cancelled: ["Cancelled", "error"],
-};
 
-const historySize = 20;
-const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const activityFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const workspace = document.querySelector(".conversation-workspace");
+const search = byId("number-search");
+const transcript = byId("transcript");
+const olderButton = byId("older-messages");
+const sendButton = sendForm.querySelector("button[type=submit]");
+const replies = new Map();
+let selected;
+let contactsKey = "";
+let messagesKey = "";
+let conversationRequest = 0;
+let threadRequest = 0;
+let generation = 0;
+let rows = [];
+let older = false;
+let syncing = false;
+let sending = false;
+let pending;
+
+function dateLabel(value) {
+  const date = new Date(value);
+  if (date.toDateString() === new Date().toDateString()) return "Today";
+  return dateFormat.format(date);
+}
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
 
 function deviceStatus(label, detail = "", tone = "neutral") {
-  const title = byId("device-status-label");
-  if (title.textContent !== label) title.textContent = label;
+  byId("device-status-label").textContent = label;
   byId("device-status-detail").textContent = detail;
   byId("device-status").dataset.tone = tone;
 }
@@ -227,176 +229,283 @@ function deviceStatus(label, detail = "", tone = "neutral") {
 async function refreshDevice(account) {
   try {
     const response = await authorized(account, "/devices");
-    if (!response?.ok) throw new Error("Device status unavailable");
+    if (!response?.ok) throw new Error();
     const devices = await response.json();
     if (session !== account) return;
-    if (devices.length === 0) {
-      deviceStatus("No Android is registered", "Open SMSGate on your phone and start the Cloud server service.", "warning");
+    const active = devices.filter(device => device.state !== "Disabled");
+    if (!active.length) {
+      deviceStatus(devices.length ? "No Android is enabled" : "No Android is registered", "", "warning");
       return;
     }
-    const enabled = devices.filter(device => device.state !== "Disabled");
-    if (enabled.length === 0) {
-      deviceStatus("No Android is enabled", "", "warning");
-      return;
-    }
-    const newest = enabled.reduce((best, device) => Date.parse(device.lastSeen) > Date.parse(best.lastSeen) ? device : best);
+    const newest = active.reduce((best, device) => Date.parse(device.lastSeen) > Date.parse(best.lastSeen) ? device : best);
     const timestamp = Date.parse(newest.lastSeen);
     if (!Number.isFinite(timestamp) || timestamp <= 0) {
-      deviceStatus("Waiting for Android", "No contact time is recorded yet.", "warning");
+      deviceStatus("Waiting for Android", "", "warning");
       return;
     }
     const recent = Date.now() - timestamp < 20 * 60_000;
-    const name = newest.name || "Android";
     deviceStatus(recent ? "Android seen recently" : "No recent Android contact",
-      `${name} · Last seen ${timeFormat.format(timestamp)}`, recent ? "success" : "warning");
+      `${newest.name || "Android"} · Last seen ${activityFormat.format(timestamp)}`, recent ? "success" : "warning");
   } catch {
     if (session === account) deviceStatus("Device status unavailable", "", "warning");
   }
 }
 
-function renderHistory(items) {
-  const rows = items.map(item => {
-    const row = document.createElement("li");
-    const target = document.createElement("span");
-    target.className = "history-recipient";
-    target.textContent = item.isHashed || item.isEncrypted ? "Recipient hidden" :
-      item.recipients?.map(entry => entry.phoneNumber).filter(Boolean).join(", ") || "Recipient unavailable";
-    const state = document.createElement("span");
-    state.className = "history-state";
-    state.textContent = item.state === "Pending" ? "Queued" : item.state;
-    state.dataset.tone = statuses[item.state]?.[1] ?? "";
-    const date = document.createElement("time");
-    date.className = "history-time";
-    const timestamp = Date.parse(item.createdAt);
-    if (Number.isFinite(timestamp)) {
-      date.dateTime = item.createdAt;
-      date.textContent = timeFormat.format(timestamp);
-    }
-    row.append(target, state, date);
-    return row;
+async function syncInbox(account) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    const response = await authorized(account, "/chat/sync", { dashboard: true, method: "POST" });
+    if (!response?.ok) throw new Error();
+    const state = await response.json();
+    if (session !== account) return;
+    feedback("sync-status", state.waitingForPhone ? "Inbox sync is waiting for Android." :
+      state.syncing ? "Setting up automatic inbox sync…" : "");
+  } catch {
+    if (session === account) feedback("sync-status", "Inbox sync will retry automatically.", "error");
+  } finally {
+    if (session === account) syncing = false;
+  }
+}
+
+function bodyLabel(item) {
+  return item.body ?? (item.direction === "outgoing" ? "SMS sent through the API" : "Encrypted message");
+}
+
+function renderContacts(items) {
+  const key = JSON.stringify([selected, items]);
+  if (key === contactsKey) return;
+  contactsKey = key;
+  const previous = document.activeElement?.dataset.number;
+  const list = items.map(item => {
+    const line = node("li", "");
+    const button = node("button", "contact");
+    button.type = "button";
+    button.dataset.number = item.number;
+    if (item.number === selected) button.setAttribute("aria-current", "true");
+    const icon = node("span", "contact-icon", item.number.replace(/[^A-Z0-9]/gi, "").slice(-2).toUpperCase() || "•");
+    icon.setAttribute("aria-hidden", "true");
+    const when = dateLabel(item.createdAt) === "Today" ? timeFormat.format(new Date(item.createdAt)) : dateLabel(item.createdAt);
+    button.append(icon, node("span", "contact-number", item.number), node("span", "contact-time", when),
+      node("span", "contact-preview", bodyLabel(item)));
+    button.addEventListener("click", () => openThread(item.number));
+    line.append(button);
+    return line;
   });
-  byId("history-items").replaceChildren(...rows);
+  byId("conversations").replaceChildren(...list);
+  if (previous) list.find(line => line.firstChild.dataset.number === previous)?.firstChild.focus();
 }
 
-async function loadHistory(account, offset) {
-  const version = ++historyVersion;
-  feedback("history-status", "Loading history…");
+async function loadConversations(account) {
+  const requestId = ++conversationRequest;
   try {
-    const response = await authorized(account, `/messages?limit=${historySize}&offset=${offset}&sort=-created_at`);
-    if (!response?.ok) throw new Error("History unavailable");
+    const params = new URLSearchParams({ q: search.value.trim() });
+    const response = await authorized(account, `/chat/conversations?${params}`, { dashboard: true });
+    if (!response?.ok) throw new Error();
     const items = await response.json();
-    if (session !== account || version !== historyVersion) return;
-    historyOffset = offset;
-    renderHistory(items);
-    feedback("history-status", items.length ? "" : "No messages on this page.");
-    const count = response.headers.get("X-Total-Count");
-    const hasOlder = count === null ? items.length === historySize : offset + items.length < Number(count);
-    byId("history-controls").hidden = offset === 0 && !hasOlder;
-    byId("newer-history").disabled = offset === 0;
-    byId("older-history").disabled = !hasOlder;
-    byId("history-page").textContent = `Page ${1 + offset / historySize}`;
+    if (session !== account || requestId !== conversationRequest) return;
+    feedback("conversations-status", items.length ? "" : search.value ? "No matching numbers." : "No SMS conversations yet.");
+    renderContacts(items);
   } catch {
-    if (session === account && version === historyVersion) {
-      feedback("history-status", "Could not load the sent history. Try Refresh.", "error");
+    if (session === account && requestId === conversationRequest) {
+      feedback("conversations-status", "Conversations are temporarily unavailable.", "error");
     }
   }
 }
 
-byId("refresh-history").addEventListener("click", () => { if (session) loadHistory(session, historyOffset); });
-byId("newer-history").addEventListener("click", () => { if (session) loadHistory(session, Math.max(0, historyOffset - historySize)); });
-byId("older-history").addEventListener("click", () => { if (session) loadHistory(session, historyOffset + historySize); });
+function renderThread(prepend = false) {
+  const key = JSON.stringify([older, rows]);
+  if (key === messagesKey) return;
+  messagesKey = key;
+  const height = transcript.scrollHeight;
+  const scroll = transcript.scrollTop;
+  const atEnd = height - scroll - transcript.clientHeight < 70;
+  const children = [];
+  let previousDate;
+  for (const item of rows) {
+    const day = dateLabel(item.createdAt);
+    if (day !== previousDate) {
+      children.push(node("li", "date-line", day));
+      previousDate = day;
+    }
+    const side = item.direction === "outgoing" ? "outgoing" : "incoming";
+    const line = node("li", `message-row ${side}`);
+    const direction = node("span", "sr-only", side === "outgoing" ? "Outgoing message" : "Incoming message");
+    const time = timeFormat.format(new Date(item.createdAt));
+    const state = item.state === "Pending" ? "Queued" : item.state;
+    const meta = node("p", "message-meta", state ? `${time} · ${state}` : time);
+    line.append(direction, node("p", "bubble", bodyLabel(item)), meta);
+    children.push(line);
+  }
+  byId("thread-items").replaceChildren(...children);
+  olderButton.hidden = !older;
+  feedback("chat-status", rows.length ? "" : "No messages yet.");
+  transcript.scrollTop = prepend ? scroll + transcript.scrollHeight - height : atEnd ? transcript.scrollHeight : scroll;
+}
 
-async function poll(account, job) {
+async function loadThread(account, prepend = false) {
+  if (!selected || !account) return;
+  const view = generation;
+  const requestId = ++threadRequest;
+  const params = new URLSearchParams({ number: selected });
+  if (prepend && rows.length) {
+    params.set("before", rows[0].createdAt);
+    params.set("beforeId", rows[0].id);
+    olderButton.disabled = true;
+  }
   try {
-    const response = await authorized(account, `/messages/${job.id}`);
-    if (session !== account || currentMessage !== job) return;
-    if (response?.ok) {
-      const { state } = await response.json();
-      if (session !== account || currentMessage !== job) return;
-      if (job.unconfirmedDraft !== undefined) {
-        if (message.value === job.unconfirmedDraft) message.value = "";
-        delete job.unconfirmedDraft;
-      }
-      const [label, tone] = statuses[state] ?? ["Waiting for status"];
-      job.state = state;
-      showResult(`${label} · ${job.number}`, tone);
-      if (tone) {
-        loadHistory(account, historyOffset);
-        return;
-      }
-    }
+    const response = await authorized(account, `/chat/messages?${params}`, { dashboard: true });
+    if (!response?.ok) throw new Error();
+    const page = await response.json();
+    if (session !== account || view !== generation || requestId !== threadRequest) return;
+    if (prepend || !rows.length || !page.older) older = page.older;
+    const merged = new Map(rows.map(item => [item.id, item]));
+    for (const item of page.items) merged.set(item.id, item);
+    rows = [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+    renderThread(prepend);
   } catch {
-    // A disconnected browser can resume checking the same message ID.
+    if (session === account && view === generation && !rows.length) {
+      feedback("chat-status", "Could not load this conversation. Retrying…", "error");
+    }
+  } finally {
+    if (prepend && view === generation) olderButton.disabled = false;
   }
-  if (session !== account || currentMessage !== job) return;
-  if (Date.now() < job.deadline) {
-    pollTimer = setTimeout(() => poll(account, job), 2_500);
-    return;
-  }
-  if (!job.state) {
-    showResult(`Couldn't confirm submission to ${job.number}. Check the status before sending again.`, "error");
-  }
-  checkStatus.hidden = false;
 }
 
-checkStatus.addEventListener("click", () => {
-  if (!session || !currentMessage) return;
-  checkStatus.hidden = true;
-  currentMessage.deadline = Date.now() + 90_000;
-  poll(session, currentMessage);
+function openThread(number, focus = true) {
+  if (selected !== undefined) replies.set(selected, message.value);
+  selected = number;
+  generation++;
+  rows = [];
+  older = false;
+  messagesKey = "";
+  byId("thread-items").replaceChildren();
+  olderButton.hidden = true;
+  olderButton.disabled = false;
+  workspace.dataset.thread = "open";
+  byId("chat-title").textContent = number || "New SMS";
+  byId("new-recipient").hidden = Boolean(number);
+  recipient.required = !number;
+  recipient.value = "";
+  recipient.setCustomValidity("");
+  message.value = replies.get(number) ?? "";
+  message.setCustomValidity("");
+  sendForm.hidden = Boolean(number && !/^\+[1-9]\d{6,14}$/.test(number));
+  sendButton.disabled = sending;
+  feedback("chat-status", number ? "Loading messages…" : "Start a conversation by entering a phone number.");
+  feedback("send-status", "");
+  if (focus) (number ? byId("chat-title") : recipient).focus();
+  if (session) {
+    loadConversations(session);
+    loadThread(session);
+  }
+}
+
+function openWorkspace(account) {
+  deviceStatus("Checking device…");
+  feedback("sync-status", "Checking incoming SMS…");
+  refreshDevice(account);
+  syncInbox(account);
+  loadConversations(account);
+  sessionIntervals = [
+    setInterval(() => { if (!document.hidden) refreshDevice(account); }, 30_000),
+    setInterval(() => { if (!document.hidden) syncInbox(account); }, 20_000),
+    setInterval(() => {
+      if (!document.hidden) {
+        loadConversations(account);
+        if (!olderButton.disabled) loadThread(account);
+      }
+    }, 6_000),
+  ];
+  search.focus();
+}
+
+function resetWorkspace() {
+  selected = undefined;
+  pending = undefined;
+  syncing = false;
+  sending = false;
+  generation++;
+  conversationRequest++;
+  threadRequest++;
+  rows = [];
+  older = false;
+  contactsKey = "";
+  messagesKey = "";
+  replies.clear();
+  search.value = "";
+  workspace.removeAttribute("data-thread");
+  sendForm.hidden = true;
+  byId("chat-title").textContent = "Conversations";
+  feedback("chat-status", "Choose a conversation or start a new one.");
+  feedback("conversations-status", "");
+  feedback("send-status", "");
+  byId("thread-items").replaceChildren();
+  byId("conversations").replaceChildren();
+  olderButton.hidden = true;
+}
+
+byId("new-conversation").addEventListener("click", () => openThread(""));
+byId("conversation-back").addEventListener("click", () => {
+  workspace.removeAttribute("data-thread");
+  search.focus();
 });
+search.addEventListener("input", () => {
+  clearTimeout(activityTimer);
+  activityTimer = setTimeout(() => { if (session) loadConversations(session); }, 180);
+});
+olderButton.addEventListener("click", () => loadThread(session, true));
 
 sendForm.addEventListener("submit", async event => {
   event.preventDefault();
-  const button = sendForm.querySelector("button[type=submit]");
   const account = session;
-  if (!account || button.disabled) return;
-
-  const number = recipient.value.trim().replace(/[ ()-]/g, "");
-  if (!/^\+[1-9][0-9]{6,14}$/.test(number)) {
+  if (!account || sending) return;
+  const target = selected || recipient.value.trim().replace(/[ ()-]/g, "").replace(/^00/, "+");
+  if (!/^\+[1-9]\d{6,14}$/.test(target)) {
     recipient.setCustomValidity("Enter a phone number starting with + and its country code.");
     recipient.reportValidity();
     return;
   }
-  const original = message.value;
-  const text = original.trim();
+  const draft = message.value;
+  const text = draft.trim();
   if (!text) {
     message.setCustomValidity("Enter a message to send.");
     message.reportValidity();
     return;
   }
-
-  const job = { id: crypto.randomUUID(), number, deadline: Date.now() + 90_000 };
-  currentMessage = job;
-  clearTimeout(pollTimer);
-  checkStatus.hidden = true;
-  button.disabled = true;
-  let queued = false;
-  showResult(`Submitting SMS to ${number}…`);
+  const view = generation;
+  // If the response was interrupted, repeat the submission with the same ID.
+  const job = pending?.number === target && pending.text === text ? pending : { id: crypto.randomUUID(), number: target, text };
+  pending = job;
+  sending = true;
+  sendButton.disabled = true;
+  feedback("send-status", "Submitting SMS…");
   try {
-    const response = await authorized(account, "/messages", {
-      method: "POST",
-      body: { id: job.id, phoneNumbers: [number], textMessage: { text }, withDeliveryReport: true },
-    });
+    const response = await authorized(account, "/chat/messages", { dashboard: true, method: "POST", body: job });
     if (session !== account) return;
-    if (response.status === 202) {
-      queued = true;
-      if (message.value === original) message.value = "";
-      showResult(`Queued for your Android · ${number}`);
-      loadHistory(account, 0);
-    } else if (response.status < 500 && response.status !== 409) {
-      showResult(`The gateway rejected this SMS. Check the number and message, then try again (HTTP ${response.status}).`, "error");
-      return;
+    if (response?.status === 202) {
+      pending = undefined;
+      if (view === generation) {
+        if (message.value === draft) message.value = "";
+        if (!selected) openThread(target, false);
+        await Promise.all([loadThread(account), loadConversations(account)]);
+        message.focus();
+        feedback("send-status", "");
+      }
+    } else if (response && response.status < 500) {
+      pending = undefined;
+      if (view === generation) feedback("send-status", "This SMS could not be queued. Check the number and try again.", "error");
+    } else if (view === generation) {
+      feedback("send-status", "Submission is unconfirmed. Press Send SMS again to check the same request.", "error");
     }
   } catch {
-    if (session !== account) return;
+    if (session === account && view === generation) {
+      feedback("send-status", "Submission is unconfirmed. Press Send SMS again to check the same request.", "error");
+    }
   } finally {
-    if (session === account) button.disabled = false;
+    if (session === account) {
+      sending = false;
+      sendButton.disabled = false;
+    }
   }
-  if (!queued) {
-    job.unconfirmedDraft = original;
-    showResult(`Checking whether the gateway queued the SMS to ${number}…`);
-  }
-  // A failed response can hide a successful write. Check the original ID without sending again.
-  poll(account, job);
 });

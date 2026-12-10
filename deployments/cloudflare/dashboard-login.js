@@ -1,9 +1,9 @@
 const action = "smsgate_login";
-const scopes = ["messages:send", "messages:read", "messages:list", "devices:list"];
+const scopes = ["messages:send", "messages:read", "devices:list", "webhooks:write", "webhooks:delete", "inbox:read", "inbox:refresh"];
 const verificationEndpoint = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const noStore = { "Cache-Control": "no-store" };
 
-function json(body, status = 200) {
+export function json(body, status = 200) {
   return Response.json(body, { status, headers: noStore });
 }
 

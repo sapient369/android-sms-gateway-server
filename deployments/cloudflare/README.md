@@ -19,9 +19,11 @@ In SMSGate, set **Settings → Cloud Server → API URL** to `https://sms.basar.
 
 ## Send from a browser
 
-Open `https://sms.basar.uz` and sign in with the Cloud server username and password shown in SMSGate on Android. The Worker validates Turnstile before requesting a token scoped to sending messages and reading sent history and device activity. It holds the session in memory while the tab is open. Enter an international phone number and a message, then select **Send SMS** to queue the message and follow its delivery status. The dashboard displays outgoing message metadata and the Android’s last contact time.
+Open `https://sms.basar.uz` and sign in with the Cloud server username and password shown in SMSGate on Android. The Worker validates Turnstile before requesting a session token. Select a number in **Conversations**, or select **New** to start with an international phone number. The Android sends replies through its SIM.
 
-`TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` are public Worker variables. Store `TURNSTILE_SECRET` as a Worker secret. For an existing deployment its value is retained on deploy.
+The dashboard registers an account-specific `sms:received` webhook and requests the last seven days of incoming texts automatically while the dashboard is open and the Android has checked in recently. New incoming texts arrive even after you close the dashboard. The Android’s SMS receive permission and Cloud service must be enabled for sync. The dashboard keeps up to 30 days of conversation history. Browser sends include the message body, and API sends include recipient and status metadata. Older outgoing records whose recipient SMSGate already hashed are unavailable for grouping.
+
+`TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` are public Worker variables. Store `TURNSTILE_SECRET` and a separate random `CHAT_WEBHOOK_SECRET` as Worker secrets. Existing secret values are retained on deploy.
 
 See [Add SMS phone verification to a website](sms-verification.md) for the backend API and verification workflow.
 
