@@ -55,6 +55,29 @@ textarea { resize: vertical; min-height: 8rem; }
 input::placeholder, textarea::placeholder { color: #626f82; }
 #sign-in-form input + label { margin-top: 1rem; }
 .hint { font-size: .84rem; color: var(--muted); margin: .45rem 0 1.25rem; }
+.turnstile { margin-top: 1rem; min-height: 4.1rem; }
+
+.device-status {
+  border: 1px solid #d6deea;
+  border-radius: .55rem;
+  padding: .7rem .85rem;
+  margin-bottom: 1.3rem;
+  font-size: .88rem;
+}
+#device-status-label { margin: 0; font-weight: 650; }
+#device-status-label::before {
+  content: "";
+  display: inline-block;
+  width: .55rem;
+  height: .55rem;
+  margin-inline-end: .45rem;
+  border-radius: 50%;
+  background: #6c7a90;
+}
+.device-status[data-tone="success"] #device-status-label::before { background: #168051; }
+.device-status[data-tone="warning"] #device-status-label::before { background: #a65b00; }
+.device-detail { margin: .2rem 0 0 1rem; color: var(--muted); }
+.device-detail:empty { display: none; }
 
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
@@ -87,6 +110,26 @@ button:disabled { cursor: wait; opacity: .65; }
 #sign-in-status { margin-top: 1rem; }
 .feedback[data-tone="error"] { color: #a2232b; }
 .feedback[data-tone="success"] { color: #146038; }
+
+.history { margin-top: 1rem; }
+.section-heading, .history-controls { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.02em; }
+.history-items { list-style: none; padding: 0; margin: 0; }
+.history-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem .75rem;
+  padding: .75rem 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: .88rem;
+}
+.history-items li:first-child { border-top: 1px solid #e2e8f0; margin-top: .65rem; }
+.history-recipient { overflow-wrap: anywhere; font-weight: 600; }
+.history-time, .history-controls { color: var(--muted); font-size: .8rem; }
+.history-state[data-tone="success"] { color: #146038; }
+.history-state[data-tone="error"] { color: #a2232b; }
+.history-controls { padding-top: .4rem; }
+.history-controls button:disabled { cursor: default; }
 
 @media (max-width: 30rem) {
   .primary { justify-self: stretch; }

@@ -19,7 +19,11 @@ In SMSGate, set **Settings → Cloud Server → API URL** to `https://sms.basar.
 
 ## Send from a browser
 
-Open `https://sms.basar.uz` and sign in with the Cloud server username and password shown in SMSGate on Android. The dashboard requests a token scoped to sending messages and reading their status. It holds the session in memory while the tab is open. Enter an international phone number and a message, then select **Send SMS** to queue the message and follow its delivery status.
+Open `https://sms.basar.uz` and sign in with the Cloud server username and password shown in SMSGate on Android. The Worker validates Turnstile before requesting a token scoped to sending messages and reading sent history and device activity. It holds the session in memory while the tab is open. Enter an international phone number and a message, then select **Send SMS** to queue the message and follow its delivery status. The dashboard displays outgoing message metadata and the Android’s last contact time.
+
+`TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` are public Worker variables. Store `TURNSTILE_SECRET` as a Worker secret. For an existing deployment its value is retained on deploy.
+
+See [Add SMS phone verification to a website](sms-verification.md) for the backend API and verification workflow.
 
 ## Verification
 

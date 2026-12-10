@@ -1,4 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { dashboardConfig, dashboardLogin } from "./dashboard-login.js";
 
 const databaseHost = "smsgate-d1.internal";
 const gatewayPort = 3000;
@@ -124,6 +125,11 @@ export class GatewayContainer extends DurableObject {
 
 export default {
   fetch(request, env) {
-    return env.GATEWAY.getByName("smsgate-production").fetch(request);
+    const path = new URL(request.url).pathname;
+    if (path === "/dashboard/config") return dashboardConfig(request, env);
+
+    const gateway = env.GATEWAY.getByName("smsgate-production");
+    if (path === "/dashboard/login") return dashboardLogin(request, env, request => gateway.fetch(request));
+    return gateway.fetch(request);
   },
 };

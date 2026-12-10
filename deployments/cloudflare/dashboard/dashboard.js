@@ -1,6 +1,7 @@
 const api = "/api/3rdparty/v1";
 const byId = id => document.getElementById(id);
 const signInForm = byId("sign-in-form");
+const signInButton = signInForm.querySelector("button[type=submit]");
 const sendForm = byId("send-form");
 const username = byId("username");
 const password = byId("password");
@@ -11,6 +12,12 @@ const checkStatus = byId("check-status");
 let session;
 let currentMessage;
 let pollTimer;
+let activityTimer;
+let historyOffset = 0;
+let historyVersion = 0;
+let widgetId;
+let challengeToken;
+let loginPending = false;
 
 function feedback(id, text, tone = "") {
   const element = byId(id);
@@ -24,25 +31,70 @@ function showResult(text, tone) {
   feedback("send-status", text, tone);
 }
 
-function request(path, { auth, method = "GET", body } = {}) {
+function request(path, { auth, method = "GET", body, dashboard = false, challenge } = {}) {
   const headers = { Accept: "application/json" };
   if (auth) headers.Authorization = auth;
   if (body) headers["Content-Type"] = "application/json";
-  return fetch(`${api}${path}`, {
+  if (challenge) headers["X-Turnstile-Token"] = challenge;
+  return fetch(`${dashboard ? "/dashboard" : api}${path}`, {
     method,
     headers,
     body: body && JSON.stringify(body),
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(dashboard ? 25_000 : 10_000),
   });
+}
+
+function setChallenge(token) {
+  challengeToken = token;
+  signInButton.disabled = !token || loginPending;
+}
+
+function resetChallenge() {
+  setChallenge(undefined);
+  if (widgetId !== undefined) window.turnstile.reset(widgetId);
+}
+
+async function renderChallenge() {
+  const notice = byId("turnstile");
+  notice.textContent = "Loading security check…";
+  try {
+    const config = await request("/config", { dashboard: true });
+    if (!config.ok) throw new Error("Security check unavailable");
+    const { siteKey, action } = await config.json();
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    notice.textContent = "";
+    widgetId = window.turnstile.render(notice, {
+      sitekey: siteKey,
+      action,
+      theme: "light",
+      size: "flexible",
+      "response-field": false,
+      callback: setChallenge,
+      "expired-callback": () => setChallenge(undefined),
+      "timeout-callback": resetChallenge,
+      "error-callback": () => { setChallenge(undefined); },
+    });
+  } catch {
+    notice.textContent = "The security check could not load. Refresh the page to try again.";
+  }
 }
 
 function signOut(reason = "") {
   session = undefined;
   currentMessage = undefined;
   clearTimeout(pollTimer);
+  clearInterval(activityTimer);
+  historyVersion++;
+  historyOffset = 0;
   sendForm.reset();
   recipient.setCustomValidity("");
   message.setCustomValidity("");
@@ -50,8 +102,12 @@ function signOut(reason = "") {
   byId("account-name").textContent = "";
   byId("account").hidden = true;
   byId("compose").hidden = true;
+  byId("history").hidden = true;
+  byId("history-items").replaceChildren();
+  byId("history-controls").hidden = true;
   byId("result").hidden = true;
   byId("sign-in").hidden = false;
+  resetChallenge();
   feedback("sign-in-status", reason, "error");
   username.focus();
 }
@@ -94,23 +150,29 @@ async function authorized(account, path, options) {
 
 signInForm.addEventListener("submit", async event => {
   event.preventDefault();
-  const button = signInForm.querySelector("button");
-  if (button.disabled) return;
-  button.disabled = true;
+  if (loginPending || !challengeToken) return;
+  const challenge = challengeToken;
+  loginPending = true;
+  setChallenge(undefined);
   feedback("sign-in-status", "Signing in…");
 
   const name = username.value.trim();
   const encoded = new TextEncoder().encode(`${name}:${password.value}`);
   const auth = `Basic ${btoa(Array.from(encoded, byte => String.fromCharCode(byte)).join(""))}`;
   try {
-    const response = await request("/auth/token", {
+    const response = await request("/login", {
       auth,
       method: "POST",
-      body: { scopes: ["messages:send", "messages:read"] },
+      dashboard: true,
+      challenge,
     });
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       feedback("sign-in-status", "Check your SMSGate username and password.", "error");
       password.focus();
+      return;
+    }
+    if (response.status === 403) {
+      feedback("sign-in-status", "Complete the security check and try again.", "error");
       return;
     }
     if (!response.ok) throw new Error("Could not sign in");
@@ -122,13 +184,21 @@ signInForm.addEventListener("submit", async event => {
     byId("account").hidden = false;
     byId("sign-in").hidden = true;
     byId("compose").hidden = false;
+    byId("history").hidden = false;
+    deviceStatus("Checking device…");
+    refreshDevice(account);
+    loadHistory(account, 0);
+    activityTimer = setInterval(() => refreshDevice(account), 30_000);
     recipient.focus();
   } catch {
     feedback("sign-in-status", "The gateway is unavailable. Try signing in again.", "error");
   } finally {
-    button.disabled = false;
+    loginPending = false;
+    if (!session) resetChallenge();
   }
 });
+
+renderChallenge();
 
 byId("sign-out").addEventListener("click", () => signOut());
 recipient.addEventListener("input", () => recipient.setCustomValidity(""));
@@ -144,6 +214,98 @@ const statuses = {
   Cancelled: ["Cancelled", "error"],
 };
 
+const historySize = 20;
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function deviceStatus(label, detail = "", tone = "neutral") {
+  const title = byId("device-status-label");
+  if (title.textContent !== label) title.textContent = label;
+  byId("device-status-detail").textContent = detail;
+  byId("device-status").dataset.tone = tone;
+}
+
+async function refreshDevice(account) {
+  try {
+    const response = await authorized(account, "/devices");
+    if (!response?.ok) throw new Error("Device status unavailable");
+    const devices = await response.json();
+    if (session !== account) return;
+    if (devices.length === 0) {
+      deviceStatus("No Android is registered", "Open SMSGate on your phone and start the Cloud server service.", "warning");
+      return;
+    }
+    const enabled = devices.filter(device => device.state !== "Disabled");
+    if (enabled.length === 0) {
+      deviceStatus("No Android is enabled", "", "warning");
+      return;
+    }
+    const newest = enabled.reduce((best, device) => Date.parse(device.lastSeen) > Date.parse(best.lastSeen) ? device : best);
+    const timestamp = Date.parse(newest.lastSeen);
+    if (!Number.isFinite(timestamp) || timestamp <= 0) {
+      deviceStatus("Waiting for Android", "No contact time is recorded yet.", "warning");
+      return;
+    }
+    const recent = Date.now() - timestamp < 20 * 60_000;
+    const name = newest.name || "Android";
+    deviceStatus(recent ? "Android seen recently" : "No recent Android contact",
+      `${name} · Last seen ${timeFormat.format(timestamp)}`, recent ? "success" : "warning");
+  } catch {
+    if (session === account) deviceStatus("Device status unavailable", "", "warning");
+  }
+}
+
+function renderHistory(items) {
+  const rows = items.map(item => {
+    const row = document.createElement("li");
+    const target = document.createElement("span");
+    target.className = "history-recipient";
+    target.textContent = item.isHashed || item.isEncrypted ? "Recipient hidden" :
+      item.recipients?.map(entry => entry.phoneNumber).filter(Boolean).join(", ") || "Recipient unavailable";
+    const state = document.createElement("span");
+    state.className = "history-state";
+    state.textContent = item.state === "Pending" ? "Queued" : item.state;
+    state.dataset.tone = statuses[item.state]?.[1] ?? "";
+    const date = document.createElement("time");
+    date.className = "history-time";
+    const timestamp = Date.parse(item.createdAt);
+    if (Number.isFinite(timestamp)) {
+      date.dateTime = item.createdAt;
+      date.textContent = timeFormat.format(timestamp);
+    }
+    row.append(target, state, date);
+    return row;
+  });
+  byId("history-items").replaceChildren(...rows);
+}
+
+async function loadHistory(account, offset) {
+  const version = ++historyVersion;
+  feedback("history-status", "Loading history…");
+  try {
+    const response = await authorized(account, `/messages?limit=${historySize}&offset=${offset}&sort=-created_at`);
+    if (!response?.ok) throw new Error("History unavailable");
+    const items = await response.json();
+    if (session !== account || version !== historyVersion) return;
+    historyOffset = offset;
+    renderHistory(items);
+    feedback("history-status", items.length ? "" : "No messages on this page.");
+    const count = response.headers.get("X-Total-Count");
+    const hasOlder = count === null ? items.length === historySize : offset + items.length < Number(count);
+    byId("history-controls").hidden = offset === 0 && !hasOlder;
+    byId("newer-history").disabled = offset === 0;
+    byId("older-history").disabled = !hasOlder;
+    byId("history-page").textContent = `Page ${1 + offset / historySize}`;
+  } catch {
+    if (session === account && version === historyVersion) {
+      feedback("history-status", "Could not load the sent history. Try Refresh.", "error");
+    }
+  }
+}
+
+byId("refresh-history").addEventListener("click", () => { if (session) loadHistory(session, historyOffset); });
+byId("newer-history").addEventListener("click", () => { if (session) loadHistory(session, Math.max(0, historyOffset - historySize)); });
+byId("older-history").addEventListener("click", () => { if (session) loadHistory(session, historyOffset + historySize); });
+
 async function poll(account, job) {
   try {
     const response = await authorized(account, `/messages/${job.id}`);
@@ -158,7 +320,10 @@ async function poll(account, job) {
       const [label, tone] = statuses[state] ?? ["Waiting for status"];
       job.state = state;
       showResult(`${label} · ${job.number}`, tone);
-      if (tone) return;
+      if (tone) {
+        loadHistory(account, historyOffset);
+        return;
+      }
     }
   } catch {
     // A disconnected browser can resume checking the same message ID.
@@ -218,6 +383,7 @@ sendForm.addEventListener("submit", async event => {
       queued = true;
       if (message.value === original) message.value = "";
       showResult(`Queued for your Android · ${number}`);
+      loadHistory(account, 0);
     } else if (response.status < 500 && response.status !== 409) {
       showResult(`The gateway rejected this SMS. Check the number and message, then try again (HTTP ${response.status}).`, "error");
       return;

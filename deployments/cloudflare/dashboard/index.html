@@ -28,7 +28,8 @@
         <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
-        <button class="primary" type="submit">Sign in</button>
+        <div id="turnstile" class="turnstile"></div>
+        <button class="primary" type="submit" disabled>Sign in</button>
       </form>
       <p id="sign-in-status" class="feedback" role="status" hidden></p>
       <noscript><p>Turn on JavaScript to use the dashboard.</p></noscript>
@@ -37,6 +38,10 @@
     <section class="panel" id="compose" aria-labelledby="compose-heading" hidden>
       <h1 id="compose-heading">Send an SMS</h1>
       <p class="intro">Messages are sent through your Android’s SIM.</p>
+      <div class="device-status" id="device-status" data-tone="neutral">
+        <p id="device-status-label" role="status">Checking device…</p>
+        <p class="device-detail" id="device-status-detail"></p>
+      </div>
       <form id="send-form">
         <label for="recipient">Recipient number</label>
         <input id="recipient" type="tel" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67" aria-describedby="recipient-hint" maxlength="32" required>
@@ -48,6 +53,20 @@
       <div class="result" id="result" hidden>
         <p id="send-status" class="feedback" role="status" aria-atomic="true"></p>
         <button class="text-button" id="check-status" type="button" hidden>Check status</button>
+      </div>
+    </section>
+
+    <section class="panel history" id="history" aria-labelledby="history-heading" hidden>
+      <div class="section-heading">
+        <h2 id="history-heading">Sent history</h2>
+        <button class="text-button" id="refresh-history" type="button">Refresh</button>
+      </div>
+      <p id="history-status" class="feedback" role="status"></p>
+      <ol id="history-items" class="history-items"></ol>
+      <div class="history-controls" id="history-controls" hidden>
+        <button class="text-button" id="newer-history" type="button">Newer</button>
+        <span id="history-page"></span>
+        <button class="text-button" id="older-history" type="button">Older</button>
       </div>
     </section>
   </main>
