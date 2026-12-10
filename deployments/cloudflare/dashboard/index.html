@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Send SMS · SMSGate</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="/">SMSGate</a>
+      <div class="account" id="account" hidden>
+        <span id="account-name"></span>
+        <button class="text-button" id="sign-out" type="button">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" id="sign-in" aria-labelledby="sign-in-heading">
+      <h1 id="sign-in-heading">Sign in</h1>
+      <p class="intro">Use the Cloud server username and password shown in SMSGate on your Android.</p>
+      <form id="sign-in-form">
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="sign-in-status" class="feedback" role="status" hidden></p>
+      <noscript><p>Turn on JavaScript to use the dashboard.</p></noscript>
+    </section>
+
+    <section class="panel" id="compose" aria-labelledby="compose-heading" hidden>
+      <h1 id="compose-heading">Send an SMS</h1>
+      <p class="intro">Messages are sent through your Android’s SIM.</p>
+      <form id="send-form">
+        <label for="recipient">Recipient number</label>
+        <input id="recipient" type="tel" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67" aria-describedby="recipient-hint" maxlength="32" required>
+        <p class="hint" id="recipient-hint">Include the country code, starting with +.</p>
+        <label for="message">Message</label>
+        <textarea id="message" rows="5" placeholder="Type your message" maxlength="65535" required></textarea>
+        <button class="primary" type="submit">Send SMS</button>
+      </form>
+      <div class="result" id="result" hidden>
+        <p id="send-status" class="feedback" role="status" aria-atomic="true"></p>
+        <button class="text-button" id="check-status" type="button" hidden>Check status</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
