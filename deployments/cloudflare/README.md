@@ -33,6 +33,8 @@ The public [integration guide](https://sms.basar.uz/docs) is served from the das
 
 ## Verification
 
+Run `node --test deployments/cloudflare/gateway.test.mjs` with Node 22.15 or later to check startup concurrency, dashboard send retries, transcript privacy, and inbox repair against an in-memory SQLite database.
+
 Set `SMSGATE_TEST_URL` and `SMSGATE_TEST_PRIVATE_TOKEN` and run `node deployments/cloudflare/smoke-test.mjs`. This creates a simulated Android account, without using a SIM, to exercise registration, the SSE stream, SMS queue and status updates, encrypted inbox uploads, and JWT rotation. To verify the handset itself, repeat a test send with Wi-Fi off and the phone on carrier data.
 
 D1 limits a string, BLOB, or row to 2,000,000 bytes. Large MMS payloads above that limit require separate blob storage. The existing MySQL deployment path remains available without `DATABASE__D1_ENDPOINT`.

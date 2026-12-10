@@ -214,7 +214,7 @@ let rows = [];
 let older = false;
 let syncing = false;
 let sending = false;
-let pending;
+const unconfirmed = new Map();
 
 function dateLabel(value) {
   const date = new Date(value);
@@ -367,10 +367,17 @@ async function loadThread(account, prepend = false) {
     if (!response?.ok) throw new Error();
     const page = await response.json();
     if (session !== account || view !== generation || requestId !== threadRequest) return;
-    if (prepend || !rows.length || !page.older) older = page.older;
-    const merged = new Map(rows.map(item => [item.id, item]));
-    for (const item of page.items) merged.set(item.id, item);
-    rows = [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+    const ids = new Set(page.items.map(item => item.id));
+    if (!prepend && (!page.older || !rows.some(item => ids.has(item.id)))) {
+      // A large import can put a whole page between two polls.
+      rows = page.items;
+      older = page.older;
+    } else {
+      if (prepend || ids.has(rows[0]?.id)) older = page.older;
+      const merged = new Map(rows.map(item => [item.id, item]));
+      for (const item of page.items) merged.set(item.id, item);
+      rows = [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+    }
     renderThread(prepend);
   } catch {
     if (session === account && view === generation && !rows.length) {
@@ -431,7 +438,7 @@ function openWorkspace(account) {
 
 function resetWorkspace() {
   selected = undefined;
-  pending = undefined;
+  unconfirmed.clear();
   syncing = false;
   sending = false;
   generation++;
@@ -465,11 +472,15 @@ search.addEventListener("input", () => {
 });
 olderButton.addEventListener("click", () => loadThread(session, true));
 
+function composerNumber() {
+  return selected || recipient.value.trim().replace(/[ ()-]/g, "").replace(/^00/, "+");
+}
+
 sendForm.addEventListener("submit", async event => {
   event.preventDefault();
   const account = session;
   if (!account || sending) return;
-  const target = selected || recipient.value.trim().replace(/[ ()-]/g, "").replace(/^00/, "+");
+  const target = composerNumber();
   if (!/^\+[1-9]\d{6,14}$/.test(target)) {
     recipient.setCustomValidity("Enter a phone number starting with + and its country code.");
     recipient.reportValidity();
@@ -483,9 +494,11 @@ sendForm.addEventListener("submit", async event => {
     return;
   }
   const view = generation;
+  const source = selected;
   // If the response was interrupted, repeat the submission with the same ID.
-  const job = pending?.number === target && pending.text === text ? pending : { id: crypto.randomUUID(), number: target, text };
-  pending = job;
+  const key = JSON.stringify([target, text]);
+  const job = unconfirmed.get(key) ?? { id: crypto.randomUUID(), number: target, text };
+  unconfirmed.set(key, job);
   sending = true;
   sendButton.disabled = true;
   feedback("send-status", "Submitting SMS…");
@@ -493,16 +506,19 @@ sendForm.addEventListener("submit", async event => {
     const response = await authorized(account, "/chat/messages", { dashboard: true, method: "POST", body: job });
     if (session !== account) return;
     if (response?.status === 202) {
-      pending = undefined;
+      unconfirmed.delete(key);
+      if (replies.get(source) === draft) replies.delete(source);
       if (view === generation) {
-        if (message.value === draft) message.value = "";
-        if (!selected) openThread(target, false);
+        if (message.value === draft && composerNumber() === target) {
+          message.value = "";
+          if (!selected) openThread(target, false);
+        }
         await Promise.all([loadThread(account), loadConversations(account)]);
         message.focus();
         feedback("send-status", "");
       }
     } else if (response && response.status < 500) {
-      pending = undefined;
+      unconfirmed.delete(key);
       if (view === generation) feedback("send-status", "This SMS could not be queued. Check the number and try again.", "error");
     } else if (view === generation) {
       feedback("send-status", "Submission is unconfirmed. Press Send SMS again to check the same request.", "error");

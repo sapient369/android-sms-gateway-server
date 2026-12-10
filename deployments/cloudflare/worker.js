@@ -53,20 +53,20 @@ export class DatabaseBinding extends WorkerEntrypoint {
 }
 
 export class GatewayContainer extends DurableObject {
-  ready;
+  startup;
 
   async fetch(request) {
-    if (!this.ctx.container.running || !this.ready) {
-      this.ready ??= this.startAndWait().catch(error => {
-        this.ready = undefined;
-        throw error;
-      });
-      try {
-        await this.ready;
-      } catch (error) {
-        console.error("SMSGate startup failed", String(error));
-        return new Response("SMSGate is starting", { status: 503, headers: { "Retry-After": "5" } });
-      }
+    if (!this.startup || (this.startup.ready && !this.ctx.container.running)) {
+      const startup = this.startup = { ready: false };
+      startup.promise = this.startAndWait(startup).then(() => { startup.ready = true; });
+    }
+    const startup = this.startup;
+    try {
+      await startup.promise;
+    } catch (error) {
+      if (this.startup === startup) this.startup = undefined;
+      console.error("SMSGate startup failed", String(error));
+      return new Response("SMSGate is starting", { status: 503, headers: { "Retry-After": "5" } });
     }
 
     const url = new URL(request.url);
@@ -78,7 +78,7 @@ export class GatewayContainer extends DurableObject {
     return this.ctx.container.getTcpPort(gatewayPort).fetch(proxied);
   }
 
-  async startAndWait() {
+  async startAndWait(startup) {
     const container = this.ctx.container;
     const image = container.images.base;
     if (container.running) {
@@ -105,15 +105,15 @@ export class GatewayContainer extends DurableObject {
           TZ: "UTC",
         },
       });
-
-      // Workerd may keep the Durable Object alive after a container exit.
-      this.ctx.waitUntil(container.monitor().catch(() => {}).finally(() => {
-        this.ready = undefined;
-      }));
     }
 
+    // Also track an existing container when the Durable Object wakes up.
+    this.ctx.waitUntil(container.monitor().catch(() => {}).finally(() => {
+      if (this.startup === startup) this.startup = undefined;
+    }));
     const port = container.getTcpPort(gatewayPort);
     for (let attempt = 0; attempt < 100; attempt++) {
+      if (this.startup !== startup) throw new Error("gateway exited during startup");
       try {
         const probe = await port.fetch("http://localhost:3000/health/ready");
         await probe.body?.cancel();

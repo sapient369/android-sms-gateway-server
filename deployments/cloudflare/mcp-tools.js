@@ -152,7 +152,8 @@ export const tools = [
         ctx.db.prepare("SELECT state, count(*) AS count FROM messages WHERE user_id = ? AND deleted_at IS NULL " +
           "AND created_at >= strftime('%Y-%m-%d %H:%M:%S', 'now', '-1 day') GROUP BY state").bind(ctx.accountId),
         ctx.db.prepare("SELECT h.import_requested_at AS importRequestedAt, " +
-          "EXISTS(SELECT 1 FROM webhooks w WHERE w.user_id = ? AND w.ext_id = ? AND w.deleted_at IS NULL) AS webhookInstalled, " +
+          "EXISTS(SELECT 1 FROM webhooks w WHERE w.user_id = ? AND w.ext_id = ? AND w.deleted_at IS NULL " +
+          "AND w.event = 'sms:received' AND w.device_id IS NULL) AS webhookInstalled, " +
           "(SELECT max(s.created_at) FROM dashboard_sms s WHERE s.user_id = ? AND s.direction = 'incoming') AS lastIncoming " +
           "FROM (SELECT 1) LEFT JOIN dashboard_sms_hooks h ON h.user_id = ?").bind(ctx.accountId, hookId, ctx.accountId, ctx.accountId),
       ]);
@@ -163,7 +164,7 @@ export const tools = [
     }),
   onAccount("repair_inbox", "Restore a missing dashboard inbox webhook and request the last seven days of messages over SSE. Call again after 15 seconds if webhook setup is in progress. An offline Android must reconnect.", {}, [],
     async ({ env, forward, origin, accountId }) => {
-      const auth = await gatewayBearer(env, accountId, ["webhooks:write", "webhooks:delete", "inbox:refresh"]);
+      const auth = await gatewayBearer(env, accountId, ["webhooks:write", "inbox:refresh"]);
       return unwrap(await syncInbox(new Request(origin, { headers: { Authorization: auth } }), env, forward, accountId, true));
     }, external),
   tool("list_admin_activity", "Read recent MCP tool activity by key label and outcome. Arguments and SMS content are excluded.", page, [],

@@ -1,5 +1,5 @@
 const action = "smsgate_login";
-const scopes = ["messages:send", "messages:read", "devices:list", "webhooks:write", "webhooks:delete", "inbox:read", "inbox:refresh", "mcp:keys"];
+const scopes = ["messages:send", "messages:read", "devices:list", "webhooks:write", "inbox:read", "inbox:refresh", "mcp:keys"];
 const verificationEndpoint = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const noStore = { "Cache-Control": "no-store" };
 

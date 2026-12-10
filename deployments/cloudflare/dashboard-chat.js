@@ -64,7 +64,7 @@ async function captureIncoming(request, db, capability) {
   }
   if (received < Date.now() - 30 * day) return new Response(null, { status: 204 });
 
-  const device = await db.prepare("SELECT 1 FROM devices WHERE id = ? AND user_id = ?")
+  const device = await db.prepare("SELECT 1 FROM devices WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND state = 'Active'")
     .bind(envelope.deviceId, hook.user_id).first();
   if (!device) return new Response(null, { status: 404 });
   const date = new Date(received).toISOString();
@@ -83,22 +83,16 @@ export async function syncInbox(request, env, forward, userId, retry = false) {
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const token = hex(await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(`sms-inbox:${userId}`)));
   await db.prepare(`INSERT INTO dashboard_sms_hooks (user_id, capability_hash) VALUES (?, ?)
-    ON CONFLICT (user_id) DO UPDATE SET capability_hash = excluded.capability_hash`)
+    ON CONFLICT (user_id) DO UPDATE SET capability_hash = excluded.capability_hash
+    WHERE capability_hash <> excluded.capability_hash`)
     .bind(userId, await digest(token)).run();
 
   const endpoint = `https://${env.TURNSTILE_HOSTNAME}${incomingPrefix}${token}`;
-  const installed = await db.prepare("SELECT url FROM webhooks WHERE user_id = ? AND ext_id = ? AND deleted_at IS NULL")
+  const installed = await db.prepare("SELECT url, event, device_id FROM webhooks WHERE user_id = ? AND ext_id = ? AND deleted_at IS NULL")
     .bind(userId, hookId).first();
   const now = Date.now();
-  if (installed?.url !== endpoint) {
-    const path = "/webhooks";
-    if (installed) {
-      const removed = await forward(new Request(new URL(`${base}${path}/${hookId}`, request.url), {
-        method: "DELETE", headers: { Authorization: request.headers.get("Authorization") },
-      }));
-      if (!removed.ok) return removed;
-    }
-    const response = await forward(gatewayRequest(request, path, { id: hookId, url: endpoint, event: "sms:received" }));
+  if (installed?.url !== endpoint || installed.event !== "sms:received" || installed.device_id !== null) {
+    const response = await forward(gatewayRequest(request, "/webhooks", { id: hookId, url: endpoint, event: "sms:received" }));
     if (!response.ok) return json({ error: "inbox_setup_failed" }, 502);
     await response.body?.cancel();
     await db.prepare("UPDATE dashboard_sms_hooks SET ready_at = ?, import_requested_at = NULL WHERE user_id = ?")
@@ -109,7 +103,7 @@ export async function syncInbox(request, env, forward, userId, retry = false) {
   const hook = await db.prepare("SELECT ready_at, import_requested_at FROM dashboard_sms_hooks WHERE user_id = ?")
     .bind(userId).first();
   if (hook.ready_at && now - hook.ready_at < 15_000) return json({ syncing: true });
-  const active = await db.prepare(`SELECT 1 FROM devices WHERE user_id = ? AND state = 'Active'
+  const active = await db.prepare(`SELECT 1 FROM devices WHERE user_id = ? AND state = 'Active' AND deleted_at IS NULL
     AND last_seen > replace(?, 'T', ' ') LIMIT 1`)
     .bind(userId, new Date(now - 20 * 60_000).toISOString().slice(0, -1)).first();
   if (!active) return json({ waitingForPhone: true });
@@ -163,23 +157,37 @@ async function send(request, db, forward, userId, devices) {
   const text = data?.text;
   if (!/^\+[1-9]\d{6,14}$/.test(number) || typeof text !== "string" || !text.trim() || text.length > 65_535 ||
       typeof data.id !== "string" || !/^[a-f\d-]{36}$/.test(data.id)) return json({ error: "invalid_message" }, 400);
-  const registered = await db.prepare("SELECT device_id FROM messages WHERE user_id = ? AND ext_id = ? LIMIT 1")
-    .bind(userId, data.id).first();
-  const deviceId = registered?.device_id ?? devices.filter(device => device.state !== "Disabled")
-    .map(device => device.id).sort()[0];
-  if (!deviceId) return json({ error: "android_required" }, 400);
-  const response = registered ? json({ id: data.id, deviceId }, 202) :
-    await forward(gatewayRequest(request, "/messages", {
-      id: data.id, deviceId, phoneNumbers: [number], textMessage: { text }, withDeliveryReport: true,
-    }));
-  if (!registered && response.status === 202) {
-    // A queue write has already committed. Never ask the client to send again
-    // if the dashboard-only transcript update fails afterward.
-    try {
-      await db.prepare(`UPDATE dashboard_sms SET body = ? WHERE user_id = ? AND number = ? AND outbound_id =
-        (SELECT id FROM messages WHERE user_id = ? AND ext_id = ? AND device_id = ?)`)
-        .bind(text, userId, number, userId, data.id, deviceId).run();
-    } catch { console.error("Could not save the dashboard transcript"); }
+  const conflict = () => json({ error: "message_id_conflict" }, 409);
+  async function queuedResponse() {
+    const queued = await db.prepare(`SELECT m.device_id, s.number, s.body FROM messages m
+      LEFT JOIN dashboard_sms s ON s.outbound_id = m.id WHERE m.user_id = ? AND m.ext_id = ? LIMIT 2`)
+      .bind(userId, data.id).all();
+    if (!queued.results.length) return null;
+    const [row] = queued.results;
+    return queued.results.length === 1 && row.number === number && row.body === text
+      ? json({ id: data.id, deviceId: row.device_id }, 202) : conflict();
+  }
+  const preferred = devices.filter(device => device.state !== "Disabled")
+    .sort((a, b) => (Date.parse(b.lastSeen) || 0) - (Date.parse(a.lastSeen) || 0) || a.id.localeCompare(b.id))[0];
+  if (preferred) {
+    await db.prepare(`INSERT INTO dashboard_send_requests (user_id, request_id, device_id, number, body, created_at)
+      SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM messages WHERE user_id = ? AND ext_id = ?)
+      ON CONFLICT (user_id, request_id) DO NOTHING`)
+      .bind(userId, data.id, preferred.id, number, text, Date.now(), userId, data.id).run();
+  }
+  const reservation = await db.prepare(`SELECT device_id, number, body FROM dashboard_send_requests
+    WHERE user_id = ? AND request_id = ?`).bind(userId, data.id).first();
+  if (!reservation) return await queuedResponse() ?? json({ error: "android_required" }, 400);
+  if (reservation.number !== number || reservation.body !== text) return conflict();
+  const response = await forward(gatewayRequest(request, "/messages", {
+    id: data.id, deviceId: reservation.device_id, phoneNumbers: [number], textMessage: { text }, withDeliveryReport: true,
+  }));
+  if (response.status === 409) {
+    const queued = await queuedResponse();
+    if (queued) {
+      await response.body?.cancel();
+      return queued;
+    }
   }
   return response;
 }
@@ -219,6 +227,7 @@ export async function dashboardChat(request, env, forward) {
 }
 
 export async function expireConversations(db) {
+  await db.prepare("DELETE FROM dashboard_send_requests WHERE created_at < ?").bind(Date.now() - day).run();
   await db.prepare("DELETE FROM dashboard_sms WHERE created_at < ?")
     .bind(new Date(Date.now() - 30 * day).toISOString()).run();
 }
