@@ -1,3 +1,5 @@
+import { mcpKeyDialog } from "./mcp-keys.js";
+
 const api = "/api/3rdparty/v1";
 const byId = id => document.getElementById(id);
 const signInForm = byId("sign-in-form");
@@ -7,6 +9,7 @@ const username = byId("username");
 const password = byId("password");
 const recipient = byId("recipient");
 const message = byId("message");
+const mcpKeys = mcpKeyDialog(authorized);
 
 let session;
 let activityTimer;
@@ -81,6 +84,7 @@ async function renderChallenge() {
 
 function signOut(reason = "") {
   session = undefined;
+  mcpKeys.reset();
   for (const timer of sessionIntervals) clearInterval(timer);
   sessionIntervals = [];
   clearTimeout(activityTimer);
@@ -171,6 +175,7 @@ signInForm.addEventListener("submit", async event => {
     byId("sign-in").hidden = true;
     byId("workspace").hidden = false;
     openWorkspace(account);
+    mcpKeys.enable(account);
   } catch {
     feedback("sign-in-status", "The gateway is unavailable. Try signing in again.", "error");
   } finally {

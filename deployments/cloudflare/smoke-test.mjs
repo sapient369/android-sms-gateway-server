@@ -94,6 +94,16 @@ try {
   assert.equal(await request(`${api}/inbox/${inboundId}/attachments/1`, 200, { auth: basic }), encrypted);
   console.log("Passed idempotent inbox upload and attachment retrieval");
 
+  const hook = { id: "smoke-inbox", event: "sms:received", url: new URL("/smoke-webhook", origin).href };
+  await request(`${api}/webhooks`, 201, { method: "POST", auth: basic, body: hook });
+  const replacement = { ...hook, url: new URL("/smoke-webhook-replaced", origin).href };
+  await request(`${api}/webhooks`, 201, { method: "POST", auth: basic, body: replacement });
+  assert.equal((await request(`${api}/webhooks`, 200, { auth: basic })).find(item => item.id === hook.id)?.url, replacement.url);
+  await request(`${api}/webhooks/${hook.id}`, 204, { method: "DELETE", auth: basic });
+  await request(`${api}/webhooks`, 201, { method: "POST", auth: basic, body: hook });
+  assert.equal((await request(`${api}/webhooks`, 200, { auth: basic })).find(item => item.id === hook.id)?.url, hook.url);
+  console.log("Passed webhook replacement and restoration");
+
   const tokens = await request(`${api}/auth/token`, 201, {
     method: "POST", auth: basic, body: { scopes: ["messages:list"] },
   });

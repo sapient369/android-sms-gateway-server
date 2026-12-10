@@ -14,6 +14,7 @@
       <a class="brand" href="/">SMSGate</a>
       <div class="account" id="account" hidden>
         <span id="account-name"></span>
+        <button class="text-button" id="mcp-open" type="button" hidden>MCP keys</button>
         <button class="text-button" id="sign-out" type="button">Sign out</button>
       </div>
     </div>
@@ -89,5 +90,44 @@
       </div>
     </section>
   </main>
+  <dialog class="mcp-dialog" id="mcp-dialog" aria-labelledby="mcp-title">
+    <header class="section-heading">
+      <h2 id="mcp-title">MCP API keys</h2>
+      <button class="text-button" id="mcp-close" type="button">Close</button>
+    </header>
+    <p>Each key grants admin access to this SMS gateway, including SMS history, sending, device controls, and settings.</p>
+    <label for="mcp-endpoint">Streamable HTTP endpoint</label>
+    <input id="mcp-endpoint" type="url" readonly>
+    <form id="mcp-create" class="mcp-create">
+      <div>
+        <label for="mcp-label">Project name</label>
+        <input id="mcp-label" required maxlength="80" autocomplete="off" placeholder="My project">
+      </div>
+      <div>
+        <label for="mcp-expiry">Expires in</label>
+        <select id="mcp-expiry">
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+          <option value="90" selected>90 days</option>
+          <option value="">Never</option>
+        </select>
+      </div>
+      <button class="primary" type="submit">Generate API key</button>
+    </form>
+    <section id="mcp-reveal" class="mcp-reveal" aria-labelledby="mcp-reveal-title" hidden>
+      <h3 id="mcp-reveal-title">Copy your new API key</h3>
+      <p>The full key appears once. Store it in your project’s secrets and send it as an Authorization bearer token.</p>
+      <label for="mcp-secret" class="sr-only">New API key</label>
+      <div class="mcp-copy-row">
+        <input id="mcp-secret" type="text" autocomplete="off" spellcheck="false" readonly>
+        <button class="text-button" id="mcp-copy" type="button">Copy key</button>
+      </div>
+    </section>
+    <p id="mcp-feedback" class="feedback" role="status" hidden></p>
+    <h3>Project keys</h3>
+    <ul id="mcp-list" class="mcp-list"></ul>
+    <p id="mcp-empty" hidden>No MCP keys yet.</p>
+    <p><a href="https://github.com/sapient369/android-sms-gateway-server/blob/codex/cloudflare-d1/deployments/cloudflare/mcp.md">MCP setup instructions</a></p>
+  </dialog>
 </body>
 </html>

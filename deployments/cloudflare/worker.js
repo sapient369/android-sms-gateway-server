@@ -1,6 +1,8 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { dashboardConfig, dashboardLogin } from "./dashboard-login.js";
 import { dashboardChat, expireConversations } from "./dashboard-chat.js";
+import { mcp } from "./mcp.js";
+import { dashboardMcpKeys, expireMcpActivity } from "./mcp-keys.js";
 
 const databaseHost = "smsgate-d1.internal";
 const gatewayPort = 3000;
@@ -125,11 +127,15 @@ export class GatewayContainer extends DurableObject {
 }
 
 export default {
-  fetch(request, env) {
+  fetch(request, env, context) {
     const path = new URL(request.url).pathname;
     if (path === "/dashboard/config") return dashboardConfig(request, env);
 
     const gateway = env.GATEWAY.getByName("smsgate-production");
+    if (path === "/mcp") return mcp(request, env, request => gateway.fetch(request), context);
+    if (path === "/dashboard/mcp/keys" || path.startsWith("/dashboard/mcp/keys/")) {
+      return dashboardMcpKeys(request, env, request => gateway.fetch(request));
+    }
     if (path === "/dashboard/login") return dashboardLogin(request, env, request => gateway.fetch(request));
     if (path.startsWith("/dashboard/chat/") || path.startsWith("/dashboard/incoming/")) {
       return dashboardChat(request, env, request => gateway.fetch(request));
@@ -137,6 +143,6 @@ export default {
     return gateway.fetch(request);
   },
   async scheduled(_controller, env) {
-    await expireConversations(env.DB);
+    await Promise.all([expireConversations(env.DB), expireMcpActivity(env.DB)]);
   },
 };

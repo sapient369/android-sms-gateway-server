@@ -27,6 +27,8 @@ The dashboard registers an account-specific `sms:received` webhook and requests 
 
 See [Add SMS phone verification to a website](sms-verification.md) for the backend API and verification workflow.
 
+See [Connect an MCP project](mcp.md) to generate an administrator key and connect to the gateway over Streamable HTTP. Configure `MCP_ADMIN_USER_ID` as a Worker secret with the exact existing SMSGate account ID that may issue and revoke keys. The Android connects directly to Cloudflare over mobile data or Wi‑Fi.
+
 ## Verification
 
 Set `SMSGATE_TEST_URL` and `SMSGATE_TEST_PRIVATE_TOKEN` and run `node deployments/cloudflare/smoke-test.mjs`. This creates a simulated Android account, without using a SIM, to exercise registration, the SSE stream, SMS queue and status updates, encrypted inbox uploads, and JWT rotation. To verify the handset itself, repeat a test send with Wi-Fi off and the phone on carrier data.

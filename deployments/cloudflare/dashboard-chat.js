@@ -1,7 +1,8 @@
 import { json } from "./dashboard-login.js";
+import { gatewayClaims } from "./gateway-auth.js";
 
 const base = "/api/3rdparty/v1";
-const hookId = "smsgate-dashboard-incoming";
+export const hookId = "smsgate-dashboard-incoming";
 const incomingPrefix = "/dashboard/incoming/";
 const day = 86_400_000;
 const encoder = new TextEncoder();
@@ -18,7 +19,7 @@ function normalizeNumber(value) {
   return trimmed;
 }
 
-async function readJSON(request, maxBytes) {
+export async function readJSON(request, maxBytes) {
   const reader = request.body?.getReader();
   if (!reader) return null;
   const decoder = new TextDecoder();
@@ -75,7 +76,7 @@ async function captureIncoming(request, db, capability) {
   return new Response(null, { status: 204 });
 }
 
-async function syncInbox(request, env, forward, userId) {
+export async function syncInbox(request, env, forward, userId, retry = false) {
   if (!env.CHAT_WEBHOOK_SECRET) return json({ error: "inbox_unavailable" }, 503);
   const db = env.DB;
   const hmacKey = await crypto.subtle.importKey("raw", encoder.encode(env.CHAT_WEBHOOK_SECRET),
@@ -86,7 +87,7 @@ async function syncInbox(request, env, forward, userId) {
     .bind(userId, await digest(token)).run();
 
   const endpoint = `https://${env.TURNSTILE_HOSTNAME}${incomingPrefix}${token}`;
-  const installed = await db.prepare("SELECT url FROM webhooks WHERE user_id = ? AND ext_id = ?")
+  const installed = await db.prepare("SELECT url FROM webhooks WHERE user_id = ? AND ext_id = ? AND deleted_at IS NULL")
     .bind(userId, hookId).first();
   const now = Date.now();
   if (installed?.url !== endpoint) {
@@ -113,8 +114,9 @@ async function syncInbox(request, env, forward, userId) {
     .bind(userId, new Date(now - 20 * 60_000).toISOString().slice(0, -1)).first();
   if (!active) return json({ waitingForPhone: true });
 
+  const retryInterval = retry ? 60_000 : 60 * 60_000;
   const claimed = await db.prepare(`UPDATE dashboard_sms_hooks SET import_requested_at = ? WHERE user_id = ?
-    AND (import_requested_at IS NULL OR import_requested_at < ?)`).bind(now, userId, now - 60 * 60_000).run();
+    AND (import_requested_at IS NULL OR import_requested_at < ?)`).bind(now, userId, now - retryInterval).run();
   if (!claimed.meta.changes) return json({ ready: true });
   const response = await forward(gatewayRequest(request, "/inbox/refresh", {
     since: new Date(now - 7 * day).toISOString(), until: new Date(now).toISOString(),
@@ -129,7 +131,7 @@ async function syncInbox(request, env, forward, userId) {
   return json({ ready: true });
 }
 
-async function list(db, userId, query) {
+export async function listConversations(db, userId, query) {
   const search = normalizeNumber(query.get("q"));
   const { results } = await db.prepare(`WITH ranked AS (
     SELECT number, direction, body, created_at AS createdAt,
@@ -140,7 +142,7 @@ async function list(db, userId, query) {
   return json(results);
 }
 
-async function thread(db, userId, query) {
+export async function readConversation(db, userId, query) {
   const number = normalizeNumber(query.get("number"));
   if (!number) return json({ error: "number_required" }, 400);
   const before = query.get("before") ?? "9999-12-31T00:00:00.000Z";
@@ -194,8 +196,7 @@ export async function dashboardChat(request, env, forward) {
   if (!response.ok) return response;
 
   // The gateway has verified the signature and expiry of this exact token.
-  const payload = authorization.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-  const scopes = new Set(JSON.parse(atob(payload)).scopes);
+  const scopes = new Set(gatewayClaims(authorization)?.scopes);
   if (!scopes.has("inbox:read") || !scopes.has("messages:read")) return json({ error: "scope_required" }, 403);
   const devices = await response.json();
   const [device] = devices;
@@ -205,8 +206,8 @@ export async function dashboardChat(request, env, forward) {
 
   const userId = owner.user_id;
   switch (`${request.method} ${url.pathname}`) {
-    case "GET /dashboard/chat/conversations": return list(env.DB, userId, url.searchParams);
-    case "GET /dashboard/chat/messages": return thread(env.DB, userId, url.searchParams);
+    case "GET /dashboard/chat/conversations": return listConversations(env.DB, userId, url.searchParams);
+    case "GET /dashboard/chat/messages": return readConversation(env.DB, userId, url.searchParams);
     case "POST /dashboard/chat/messages":
       if (!scopes.has("messages:send")) return json({ error: "scope_required" }, 403);
       return send(request, env.DB, forward, userId, devices);
