@@ -37,7 +37,9 @@ In Node.js, build a six-digit code with `randomInt(0, 1_000_000)` from `node:cry
 
 ## Use a scoped token in production
 
-Request a token from `POST https://sms.basar.uz/api/3rdparty/v1/auth/token` with Basic authentication and JSON scopes `["messages:send", "messages:read"]`. Store the resulting tokens on the website’s backend and send the access token as `Authorization: Bearer …`. Before expiry, call `POST /api/3rdparty/v1/auth/token/refresh` with the refresh token as Bearer authentication. Save its replacement refresh token and serialize refreshes when there are concurrent requests. SMSGate rotates refresh tokens on use.
+Sign in to the [SMS dashboard](https://sms.basar.uz/) as the gateway administrator. Open **Website tokens** and select **Generate REST tokens**. Copy the access and refresh tokens into your backend secret store before closing the dialog.
+
+For programmatic issuance, use `POST https://sms.basar.uz/api/3rdparty/v1/auth/token` with Basic authentication and JSON scopes `["messages:send", "messages:read"]`. Send the access token as `Authorization: Bearer …` on message requests. Before expiry, call `POST /api/3rdparty/v1/auth/token/refresh` with the refresh token as Bearer authentication. Save its replacement refresh token and serialize refreshes when there are concurrent requests. SMSGate rotates refresh tokens on use.
 
 The browser dashboard at `https://sms.basar.uz/` uses Turnstile when you sign in. Your website’s server-to-server API calls use SMSGate authentication. Use your own abuse controls on the website’s code-request endpoint.
 

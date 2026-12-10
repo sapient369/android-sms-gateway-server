@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { dashboardConfig, dashboardLogin } from "./dashboard-login.js";
+import { dashboardRestTokens } from "./dashboard-admin.js";
 import { dashboardChat, expireConversations } from "./dashboard-chat.js";
 import { mcp } from "./mcp.js";
 import { dashboardMcpKeys, expireMcpActivity } from "./mcp-keys.js";
@@ -132,6 +133,7 @@ export default {
     if (path === "/dashboard/config") return dashboardConfig(request, env);
 
     const gateway = env.GATEWAY.getByName("smsgate-production");
+    if (path === "/dashboard/rest/tokens") return dashboardRestTokens(request, env, request => gateway.fetch(request));
     if (path === "/mcp") return mcp(request, env, request => gateway.fetch(request), context);
     if (path === "/dashboard/mcp/keys" || path.startsWith("/dashboard/mcp/keys/")) {
       return dashboardMcpKeys(request, env, request => gateway.fetch(request));

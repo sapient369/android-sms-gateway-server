@@ -41,7 +41,8 @@
         <p>Use the REST API at <code>https://sms.basar.uz/api/3rdparty/v1</code>. Your backend creates and checks the verification code. SMSGate queues the text, and your registered Android sends it through its SIM. The Android can run unplugged on mobile data or Wi‑Fi while the SMSGate Cloud Server service is running.</p>
 
         <h3 id="api-authentication">API authentication</h3>
-        <p>Use a scoped REST token for verification. An administrator can issue the initial token pair with the SMSGate Cloud Server credentials using HTTP Basic authentication over HTTPS. Put the resulting tokens in the website backend’s secret store.</p>
+        <p>Sign in to the <a href="/">dashboard</a> as the gateway administrator. Open <strong>Website tokens</strong> and select <strong>Generate REST tokens</strong>. Copy both values into the website backend’s secret store as <code>SMSGATE_ACCESS_TOKEN</code> and <code>SMSGATE_REFRESH_TOKEN</code>. The dashboard shows each value once.</p>
+        <p>The API also supports programmatic issuance and refresh.</p>
         <dl class="docs-endpoints">
           <dt><code>POST /api/3rdparty/v1/auth/token</code></dt>
           <dd>Authenticate with Basic authentication and send <code>{"scopes":["messages:send","messages:read"]}</code> as JSON. The response includes <code>access_token</code>, <code>refresh_token</code>, and <code>expires_at</code>.</dd>

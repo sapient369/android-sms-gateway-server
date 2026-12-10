@@ -16,6 +16,7 @@
         <a class="header-link" href="/docs">Docs</a>
         <div class="account" id="account" hidden>
           <span id="account-name"></span>
+          <button class="text-button" id="rest-tokens-open" type="button" hidden>Website tokens</button>
           <button class="text-button" id="mcp-open" type="button" hidden>MCP keys</button>
           <button class="text-button" id="sign-out" type="button">Sign out</button>
         </div>
@@ -93,7 +94,32 @@
       </div>
     </section>
   </main>
-  <dialog class="mcp-dialog" id="mcp-dialog" aria-labelledby="mcp-title">
+  <dialog class="credential-dialog" id="rest-tokens-dialog" aria-labelledby="rest-tokens-title">
+    <header class="section-heading">
+      <h2 id="rest-tokens-title">Website verification tokens</h2>
+      <button class="text-button" id="rest-tokens-close" type="button">Close</button>
+    </header>
+    <p>Generate a REST token pair with permission to send messages and check their status. The pair has the <code>messages:send</code> and <code>messages:read</code> scopes.</p>
+    <button class="primary" id="rest-tokens-generate" type="button">Generate REST tokens</button>
+    <section class="credential-reveal" id="rest-tokens-reveal" aria-labelledby="rest-tokens-reveal-title" hidden>
+      <h3 id="rest-tokens-reveal-title">Copy both tokens</h3>
+      <p>The values are shown once. Save them in your website’s backend secret store before closing.</p>
+      <label for="rest-token-access"><code>SMSGATE_ACCESS_TOKEN</code></label>
+      <div class="credential-copy-row">
+        <input id="rest-token-access" type="text" readonly autocomplete="off" spellcheck="false">
+        <button class="text-button" id="rest-token-copy-access" type="button">Copy access token</button>
+      </div>
+      <label for="rest-token-refresh"><code>SMSGATE_REFRESH_TOKEN</code></label>
+      <div class="credential-copy-row">
+        <input id="rest-token-refresh" type="text" readonly autocomplete="off" spellcheck="false">
+        <button class="text-button" id="rest-token-copy-refresh" type="button">Copy refresh token</button>
+      </div>
+      <p id="rest-tokens-expiry"></p>
+    </section>
+    <p class="feedback" id="rest-tokens-feedback" role="status" hidden></p>
+    <p><a href="/docs#api-authentication">Website API setup instructions</a></p>
+  </dialog>
+  <dialog class="credential-dialog" id="mcp-dialog" aria-labelledby="mcp-title">
     <header class="section-heading">
       <h2 id="mcp-title">MCP API keys</h2>
       <button class="text-button" id="mcp-close" type="button">Close</button>
@@ -117,11 +143,11 @@
       </div>
       <button class="primary" type="submit">Generate API key</button>
     </form>
-    <section id="mcp-reveal" class="mcp-reveal" aria-labelledby="mcp-reveal-title" hidden>
+    <section id="mcp-reveal" class="credential-reveal" aria-labelledby="mcp-reveal-title" hidden>
       <h3 id="mcp-reveal-title">Copy your new API key</h3>
       <p>The full key appears once. Store it in your project’s secrets and send it as an Authorization bearer token.</p>
       <label for="mcp-secret" class="sr-only">New API key</label>
-      <div class="mcp-copy-row">
+      <div class="credential-copy-row">
         <input id="mcp-secret" type="text" autocomplete="off" spellcheck="false" readonly>
         <button class="text-button" id="mcp-copy" type="button">Copy key</button>
       </div>

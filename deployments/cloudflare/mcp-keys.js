@@ -1,6 +1,7 @@
 import { readJSON } from "./dashboard-chat.js";
 import { json } from "./dashboard-login.js";
-import { base64url, gatewayClaims } from "./gateway-auth.js";
+import { base64url } from "./gateway-auth.js";
+import { authorizeDashboardAdmin } from "./dashboard-admin.js";
 
 const encoder = new TextEncoder();
 const day = 86_400_000;
@@ -18,21 +19,8 @@ export async function authenticateMcp(request, env) {
 
 export async function dashboardMcpKeys(request, env, forward) {
   const url = new URL(request.url);
-  if (request.headers.has("Origin") && request.headers.get("Origin") !== url.origin) return json({ error: "invalid_origin" }, 403);
-  const auth = request.headers.get("Authorization");
-  if (!auth?.startsWith("Bearer ")) return json({ error: "login_required" }, 401);
-  const claims = gatewayClaims(auth);
-  const owner = env.MCP_ADMIN_USER_ID;
-  if (!owner || claims?.user_id !== owner || !claims.scopes?.includes("mcp:keys")) {
-    return json({ error: "admin_required" }, 403);
-  }
-  // Authorize the exact dashboard JWT with the gateway before trusting claims.
-  const verified = await forward(new Request(new URL("/api/3rdparty/v1/devices", url), { headers: { Authorization: auth } }));
-  await verified.body?.cancel();
-  if (!verified.ok) return json({ error: "session_verification_failed" }, verified.status);
-  if (!await env.DB.prepare("SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL").bind(owner).first()) {
-    return json({ error: "admin_required" }, 403);
-  }
+  const owner = await authorizeDashboardAdmin(request, env, forward);
+  if (owner instanceof Response) return owner;
 
   const db = env.DB;
   const now = Date.now();

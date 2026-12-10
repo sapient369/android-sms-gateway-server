@@ -1,4 +1,5 @@
 import { mcpKeyDialog } from "./mcp-keys.js";
+import { restTokenDialog } from "./rest-tokens.js";
 
 const api = "/api/3rdparty/v1";
 const byId = id => document.getElementById(id);
@@ -10,6 +11,7 @@ const password = byId("password");
 const recipient = byId("recipient");
 const message = byId("message");
 const mcpKeys = mcpKeyDialog(authorized);
+const restTokens = restTokenDialog(authorized);
 
 let session;
 let activityTimer;
@@ -85,6 +87,7 @@ async function renderChallenge() {
 function signOut(reason = "") {
   session = undefined;
   mcpKeys.reset();
+  restTokens.reset();
   for (const timer of sessionIntervals) clearInterval(timer);
   sessionIntervals = [];
   clearTimeout(activityTimer);
@@ -176,6 +179,7 @@ signInForm.addEventListener("submit", async event => {
     byId("workspace").hidden = false;
     openWorkspace(account);
     mcpKeys.enable(account);
+    restTokens.enable(account);
   } catch {
     feedback("sign-in-status", "The gateway is unavailable. Try signing in again.", "error");
   } finally {
