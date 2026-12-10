@@ -12,10 +12,13 @@
   <header class="header">
     <div class="header-inner">
       <a class="brand" href="/">SMSGate</a>
-      <div class="account" id="account" hidden>
-        <span id="account-name"></span>
-        <button class="text-button" id="mcp-open" type="button" hidden>MCP keys</button>
-        <button class="text-button" id="sign-out" type="button">Sign out</button>
+      <div class="header-controls">
+        <a class="header-link" href="/docs">Docs</a>
+        <div class="account" id="account" hidden>
+          <span id="account-name"></span>
+          <button class="text-button" id="mcp-open" type="button" hidden>MCP keys</button>
+          <button class="text-button" id="sign-out" type="button">Sign out</button>
+        </div>
       </div>
     </div>
   </header>
@@ -127,7 +130,7 @@
     <h3>Project keys</h3>
     <ul id="mcp-list" class="mcp-list"></ul>
     <p id="mcp-empty" hidden>No MCP keys yet.</p>
-    <p><a href="https://github.com/sapient369/android-sms-gateway-server/blob/codex/cloudflare-d1/deployments/cloudflare/mcp.md">MCP setup instructions</a></p>
+    <p><a href="/docs#mcp">MCP setup instructions</a></p>
   </dialog>
 </body>
 </html>

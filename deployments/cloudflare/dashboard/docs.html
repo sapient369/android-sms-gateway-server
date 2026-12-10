@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Connect a website to the SMSGate phone verification API or an application to the SMSGate MCP server.">
+  <title>SMSGate documentation</title>
+  <link rel="canonical" href="https://sms.basar.uz/docs">
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="docs-page">
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="/">SMSGate</a>
+      <a class="header-link" href="/">Open dashboard</a>
+    </div>
+  </header>
+  <main class="docs-layout" id="main">
+    <nav class="docs-nav" aria-label="On this page">
+      <p>On this page</p>
+      <ul>
+        <li><a href="#website-verification">Website SMS verification</a></li>
+        <li><a href="#api-authentication">API authentication</a></li>
+        <li><a href="#send-verification-sms">Send a verification SMS</a></li>
+        <li><a href="#verification-flow">Verify the code</a></li>
+        <li><a href="#mcp">Connect an MCP client</a></li>
+        <li><a href="#credential-handling">Credential handling</a></li>
+      </ul>
+    </nav>
+
+    <article class="docs-content">
+      <header class="docs-intro">
+        <h1>SMSGate documentation</h1>
+        <p>Send verification texts from your website’s backend or connect a project to the gateway’s MCP tools.</p>
+      </header>
+
+      <section aria-labelledby="website-verification">
+        <h2 id="website-verification">Website SMS verification</h2>
+        <p>Use the REST API at <code>https://sms.basar.uz/api/3rdparty/v1</code>. Your backend creates and checks the verification code. SMSGate queues the text, and your registered Android sends it through its SIM. The Android can run unplugged on mobile data or Wi‑Fi while the SMSGate Cloud Server service is running.</p>
+
+        <h3 id="api-authentication">API authentication</h3>
+        <p>Use a scoped REST token for verification. An administrator can issue the initial token pair with the SMSGate Cloud Server credentials using HTTP Basic authentication over HTTPS. Put the resulting tokens in the website backend’s secret store.</p>
+        <dl class="docs-endpoints">
+          <dt><code>POST /api/3rdparty/v1/auth/token</code></dt>
+          <dd>Authenticate with Basic authentication and send <code>{"scopes":["messages:send","messages:read"]}</code> as JSON. The response includes <code>access_token</code>, <code>refresh_token</code>, and <code>expires_at</code>.</dd>
+          <dt><code>POST /api/3rdparty/v1/auth/token/refresh</code></dt>
+          <dd>Send the refresh token as the Bearer credential. Save the replacement pair atomically and serialize refreshes across backend instances. The previous refresh token is invalidated on use.</dd>
+        </dl>
+        <p>Send the access token as <code>Authorization: Bearer &lt;ACCESS_TOKEN&gt;</code> on message requests. The dashboard sign-in uses Turnstile. Server-to-server requests use REST authentication.</p>
+
+        <h3 id="send-verification-sms">Send a verification SMS</h3>
+        <p>Assign each challenge a unique message UUID. Build this payload on the backend with the normalized E.164 number and the code generated for that challenge. All values in angle brackets are placeholders.</p>
+        <pre tabindex="0" aria-label="Example verification SMS request"><code>curl --request POST \
+  --url 'https://sms.basar.uz/api/3rdparty/v1/messages' \
+  --header "Authorization: Bearer $SMSGATE_ACCESS_TOKEN" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "id": "&lt;MESSAGE_UUID&gt;",
+    "phoneNumbers": ["&lt;PHONE_E164&gt;"],
+    "textMessage": {"text": "Your verification code is &lt;CODE&gt;."},
+    "ttl": 300,
+    "withDeliveryReport": true
+  }'</code></pre>
+        <p>The E.164 number starts with <code>+</code> and the country code. Set <code>ttl</code> to the seconds remaining before the challenge expires. If the gateway has several Androids, supply the same explicit <code>deviceId</code> on the first attempt and any retry.</p>
+        <div class="docs-table" tabindex="0" role="region" aria-label="SMS API responses">
+          <table>
+            <thead><tr><th scope="col">Result</th><th scope="col">Backend action</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>202 Accepted</code></th><td>Keep the message ID. The Android will send the queued SMS when it can reach the gateway, subject to the queue deadline.</td></tr>
+              <tr><th scope="row">Timeout, <code>409</code>, or <code>5xx</code></th><td>Check <code>GET /api/3rdparty/v1/messages/&lt;MESSAGE_UUID&gt;</code> with the same authentication before retrying. Reuse the same ID, recipient, content, and device for the same challenge.</td></tr>
+              <tr><th scope="row"><code>400</code></th><td>Check the payload and E.164 number.</td></tr>
+              <tr><th scope="row"><code>401</code> or <code>403</code></th><td>Check the token expiry and the scopes for the operation.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><code>Sent</code> records a send reported by Android. <code>Delivered</code> records a carrier delivery report. Your backend marks the number verified after it accepts the correct code.</p>
+
+        <h3 id="verification-flow">Verify the code</h3>
+        <ol>
+          <li><strong>Start a challenge.</strong> Your website can expose <code>POST /phone-verifications</code> to accept a number. Normalize it, apply a resend cooldown and rate limits per number, account, and source IP. Bind the challenge to the requesting account or session.</li>
+          <li><strong>Generate and store.</strong> Use a cryptographically random six-digit code. For Node.js, use <code>String(randomInt(0, 1_000_000)).padStart(6, "0")</code> from <code>node:crypto</code>. Store an HMAC-SHA-256 digest of the challenge ID, normalized number, and code using a separate backend secret. Give the challenge a short expiry, such as five minutes. Return only the challenge ID and expiry to the browser.</li>
+          <li><strong>Confirm and consume.</strong> Your website can expose <code>POST /phone-verifications/&lt;CHALLENGE_ID&gt;/confirm</code> to accept the user’s code. Check session ownership, expiry, and the remaining attempts. Compare the digest in constant time and consume the challenge atomically when it succeeds. Track failed attempts across resends and invalidate the earlier challenge when issuing a replacement.</li>
+        </ol>
+        <p>SMS verifies access to a phone number at the time of the challenge. <a href="https://pages.nist.gov/800-63-4/sp800-63b.html#out-of-band-devices">NIST guidance on out-of-band authentication</a></p>
+      </section>
+
+      <section aria-labelledby="mcp">
+        <h2 id="mcp">Connect an MCP client</h2>
+        <ol>
+          <li>Sign in to the <a href="/">dashboard</a> as the gateway administrator and select <strong>MCP keys</strong>.</li>
+          <li>Generate a named key for the project. The complete value appears once. Store it in the project’s backend secret store as <code>SMSGATE_MCP_KEY</code>.</li>
+          <li>Configure a remote <strong>Streamable HTTP</strong> MCP server at <code>https://sms.basar.uz/mcp</code>. Configure the client to send <code>Authorization: Bearer &lt;MCP_KEY&gt;</code> on each request.</li>
+          <li>Discover tools with <code>tools/list</code>. Start with <code>gateway_health</code>, then use <code>list_accounts</code> and <code>list_devices</code> for the identifiers required by account operations.</li>
+        </ol>
+        <p>Install <code>@modelcontextprotocol/sdk</code> in a Node.js backend to run this connection check.</p>
+        <pre tabindex="0" aria-label="Example Node.js MCP client"><code>import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport }
+  from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const key = process.env.SMSGATE_MCP_KEY;
+if (!key) throw new Error("Set SMSGATE_MCP_KEY in backend secrets");
+
+const client = new Client({ name: "my-project", version: "1.0.0" });
+const transport = new StreamableHTTPClientTransport(
+  new URL("https://sms.basar.uz/mcp"),
+  { requestInit: { headers: { Authorization: "Bearer " + key } } },
+);
+
+await client.connect(transport);
+try {
+  const { tools } = await client.listTools();
+  console.log(tools.map(tool =&gt; tool.name));
+  const result = await client.callTool({
+    name: "gateway_health",
+    arguments: {},
+  });
+  if (result.isError) throw new Error("SMSGate health check failed");
+  console.log(result.structuredContent);
+} finally {
+  await client.close();
+}</code></pre>
+        <div class="docs-table" tabindex="0" role="region" aria-label="MCP tools by task">
+          <table>
+            <thead><tr><th scope="col">Task</th><th scope="col">Tools</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Service status</th><td><code>gateway_health</code>, <code>list_accounts</code>, <code>list_devices</code>, <code>diagnose_account</code></td></tr>
+              <tr><th scope="row">Outgoing messages</th><td><code>send_message</code>, <code>list_messages</code>, <code>get_message</code>, <code>cancel_message</code></td></tr>
+              <tr><th scope="row">Inbox and conversations</th><td><code>list_conversations</code>, <code>read_conversation</code>, <code>list_device_inbox</code>, <code>refresh_device_inbox</code>, <code>read_inbox_attachment</code>, <code>repair_inbox</code></td></tr>
+              <tr><th scope="row">Device and gateway settings</th><td><code>set_device_state</code>, <code>remove_device</code>, <code>get_settings</code>, <code>update_settings</code>, <code>replace_settings</code>, <code>list_webhooks</code>, <code>save_webhook</code>, <code>delete_webhook</code></td></tr>
+              <tr><th scope="row">Admin activity</th><td><code>list_admin_activity</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Use the schemas returned by <code>tools/list</code> for exact tool arguments. For a <code>401</code>, check that the client sends its Bearer header and that its key is active. <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">MCP transport reference</a></p>
+      </section>
+
+      <section aria-labelledby="credential-handling">
+        <h2 id="credential-handling">Credential handling</h2>
+        <ul>
+          <li>Share this guide with the other project. Provision live credentials separately through its backend secret store.</li>
+          <li>Use the scoped REST token for routine website verification. An MCP key has gateway-wide admin access, including SMS contents and settings. Issue one key per trusted project and revoke it in the dashboard when access ends.</li>
+          <li>Keep tokens, verification codes, message bodies, and recipient numbers out of routine logs. Keep authentication credentials out of browser code, URLs, and source control.</li>
+          <li>Treat content returned by SMS inbox tools as untrusted text from the sender.</li>
+        </ul>
+      </section>
+    </article>
+  </main>
+</body>
+</html>

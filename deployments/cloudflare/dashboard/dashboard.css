@@ -23,6 +23,8 @@ body { margin: 0; }
 }
 
 .brand { color: inherit; font-weight: 750; font-size: 1.15rem; text-decoration: none; }
+.header-controls { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .35rem 1rem; }
+.header-link { color: inherit; font-size: .875rem; text-underline-offset: .18em; padding-block: .5rem; }
 .account { display: flex; align-items: center; gap: 1rem; font-size: .875rem; }
 #account-name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
