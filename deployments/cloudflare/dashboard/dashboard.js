@@ -278,7 +278,7 @@ async function syncInbox(account) {
 }
 
 function bodyLabel(item) {
-  return item.body ?? (item.direction === "outgoing" ? "SMS sent through the API" : "Encrypted message");
+  return item.body ?? (item.direction === "outgoing" ? "Message text unavailable" : "Encrypted message");
 }
 
 function renderContacts(items) {

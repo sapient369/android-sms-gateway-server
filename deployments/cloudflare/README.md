@@ -21,7 +21,7 @@ In SMSGate, set **Settings → Cloud Server → API URL** to `https://sms.basar.
 
 Open `https://sms.basar.uz` and sign in with the Cloud server username and password shown in SMSGate on Android. The Worker validates Turnstile before requesting a session token. Select a number in **Conversations**, or select **New** to start with an international phone number. The Android sends replies through its SIM.
 
-The dashboard registers an account-specific `sms:received` webhook and requests the last seven days of incoming texts automatically while the dashboard is open and the Android has checked in recently. New incoming texts arrive even after you close the dashboard. The Android’s SMS receive permission and Cloud service must be enabled for sync. The dashboard keeps up to 30 days of conversation history. Browser sends include the message body, and API sends include recipient and status metadata. Older outgoing records whose recipient SMSGate already hashed are unavailable for grouping.
+The dashboard registers an account-specific `sms:received` webhook and requests the last seven days of incoming texts automatically while the dashboard is open and the Android has checked in recently. New incoming texts arrive even after you close the dashboard. The Android’s SMS receive permission and Cloud service must be enabled for sync. The dashboard keeps up to 30 days of conversation history, including the text of unencrypted SMS sent from the browser or API. API text that SMSGate hashed before the archive captured it is unavailable.
 
 `TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` are public Worker variables. Store `TURNSTILE_SECRET` and a separate random `CHAT_WEBHOOK_SECRET` as Worker secrets. Existing secret values are retained on deploy.
 
@@ -35,7 +35,7 @@ The public [integration guide](https://sms.basar.uz/docs) is served from the das
 
 ## Verification
 
-Run `node --test deployments/cloudflare/gateway.test.mjs` with Node 22.15 or later to check startup concurrency, dashboard send retries, transcript privacy, and inbox repair against an in-memory SQLite database.
+Run `node --test deployments/cloudflare/gateway.test.mjs` with Node 22.15 or later to check startup concurrency, dashboard send retries, API text archiving, and inbox repair against an in-memory SQLite database.
 
 Set `SMSGATE_TEST_URL` and `SMSGATE_TEST_PRIVATE_TOKEN` and run `node deployments/cloudflare/smoke-test.mjs`. This creates a simulated Android account, without using a SIM, to exercise registration, the SSE stream, SMS queue and status updates, encrypted inbox uploads, and JWT rotation. To verify the handset itself, repeat a test send with Wi-Fi off and the phone on carrier data.
 

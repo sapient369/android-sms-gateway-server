@@ -159,12 +159,12 @@ async function send(request, db, forward, userId, devices) {
       typeof data.id !== "string" || !/^[a-f\d-]{36}$/.test(data.id)) return json({ error: "invalid_message" }, 400);
   const conflict = () => json({ error: "message_id_conflict" }, 409);
   async function queuedResponse() {
-    const queued = await db.prepare(`SELECT m.device_id, s.number, s.body FROM messages m
+    const queued = await db.prepare(`SELECT m.device_id, s.number, s.body, s.from_composer FROM messages m
       LEFT JOIN dashboard_sms s ON s.outbound_id = m.id WHERE m.user_id = ? AND m.ext_id = ? LIMIT 2`)
       .bind(userId, data.id).all();
     if (!queued.results.length) return null;
     const [row] = queued.results;
-    return queued.results.length === 1 && row.number === number && row.body === text
+    return queued.results.length === 1 && row.from_composer === 1 && row.number === number && row.body === text
       ? json({ id: data.id, deviceId: row.device_id }, 202) : conflict();
   }
   const preferred = devices.filter(device => device.state !== "Disabled")

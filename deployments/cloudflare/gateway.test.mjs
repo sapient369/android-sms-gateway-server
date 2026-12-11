@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { dashboardChat, expireConversations } from "./dashboard-chat.js";
+import { dashboardChat, expireConversations, readConversation } from "./dashboard-chat.js";
 
 const mocks = registerHooks({
   resolve(specifier, context, next) {
@@ -59,12 +59,19 @@ test("concurrent callers wait for readiness and a stale exit cannot invalidate t
   assert.equal(proxied, 4);
 });
 
-async function fixture(t) {
+const archiveMigration = "0006_dashboard_api_sms_text.sql";
+
+async function fixture(t, beforeArchive = false) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec("PRAGMA foreign_keys=ON");
   const dir = new URL("./migrations/", import.meta.url);
-  for (const file of (await readdir(dir)).sort()) sql.exec(await readFile(new URL(file, dir), "utf8"));
+  async function migrate(file) {
+    sql.exec(await readFile(new URL(file, dir), "utf8"));
+  }
+  for (const file of (await readdir(dir)).sort()) {
+    if (file !== archiveMigration || !beforeArchive) await migrate(file);
+  }
   const env = {
     TURNSTILE_HOSTNAME: "example.test", CHAT_WEBHOOK_SECRET: "fixture",
     DB: { prepare(query) {
@@ -85,7 +92,7 @@ async function fixture(t) {
     if (new URL(req.url).pathname.endsWith("/devices")) return Response.json(devices);
     return f.upstream(req);
   };
-  const f = { sql, env, devices, post(path, data = {}) {
+  const f = { sql, env, devices, migrate, post(path, data = {}) {
     return dashboardChat(new Request(new URL(path, "https://example.test/dashboard/chat/"), {
       method: "POST", headers: { Authorization: auth }, body: JSON.stringify(data),
     }), env, forward);
@@ -129,8 +136,30 @@ test("interrupted and concurrent sends have one queue entry and one transcript",
   const apiId = crypto.randomUUID();
   f.enqueue(apiId, job.number, job.text);
   assert.equal((await f.post("messages", { ...job, id: apiId })).status, 409);
-  assert.equal(f.sql.prepare("SELECT body FROM dashboard_sms ORDER BY id DESC").get().body, null);
+  assert.equal(f.sql.prepare("SELECT body FROM dashboard_sms ORDER BY id DESC").get().body, job.text);
   await expireConversations(f.env.DB);
+});
+
+test("the archive keeps API text after queue hashing and recovers existing available text", async t => {
+  const f = await fixture(t, true);
+  const number = "+12025550123";
+  const retained = "Existing API message";
+  const fresh = "API test\nTasdiqlash kodi: 000000 ✅";
+  const markHashed = f.sql.prepare("UPDATE messages SET content='fixture-hash', is_hashed=1 WHERE ext_id=?");
+  f.enqueue("old-hashed", number, "Expired plaintext");
+  markHashed.run("old-hashed");
+  f.enqueue("old-pending", number, retained);
+  await f.migrate(archiveMigration);
+  f.enqueue("new", number, fresh);
+  markHashed.run("new");
+  f.sql.exec(`INSERT INTO messages(user_id,device_id,ext_id,content,is_encrypted)
+    VALUES ('owner','android','encrypted','ciphertext',1)`);
+  f.sql.prepare("INSERT INTO message_recipients(message_id,phone_number) SELECT id,? FROM messages WHERE ext_id='encrypted'")
+    .run(number);
+  const params = new URLSearchParams({ number });
+  const read = async owner => (await (await readConversation(f.env.DB, owner, params)).json()).items;
+  assert.deepEqual((await read("owner")).map(item => item.body), [null, retained, fresh]);
+  assert.deepEqual(await read("other"), []);
 });
 
 test("sync restores a misconfigured webhook and ignores removed and disabled handsets", async t => {

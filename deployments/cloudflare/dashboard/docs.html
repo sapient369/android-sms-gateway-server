@@ -143,6 +143,7 @@ try {
           <li>Share this guide with the other project. Provision live credentials separately through its backend secret store.</li>
           <li>Use the scoped REST token for routine website verification. An MCP key has gateway-wide admin access, including SMS contents and settings. Issue one key per trusted project and revoke it in the dashboard when access ends.</li>
           <li>Keep tokens, verification codes, message bodies, and recipient numbers out of routine logs. Keep authentication credentials out of browser code, URLs, and source control.</li>
+          <li>The signed-in dashboard can show the full text of unencrypted API messages, including verification codes, for up to 30 days.</li>
           <li>Treat content returned by SMS inbox tools as untrusted text from the sender.</li>
         </ul>
       </section>
